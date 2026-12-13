@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block contenido %}
 <a href="/buscar" class="volver">‹ Buscar</a>
+{% if aviso_actualizacion %}<p class="aviso" role="status">No se pudo actualizar desde JKAnime; mostrando datos guardados</p>{% endif %}
 <header class="ficha-cabecera">
 {% if let Some(portada) = portada %}<img class="portada" src="{{ portada }}" alt="Portada de {{ titulo }}" referrerpolicy="no-referrer">{% endif %}
 <div><h1>{{ titulo }}</h1>{% if let Some(estado) = estado %}<p class="estado-anime">{{ estado }}</p>{% endif %}

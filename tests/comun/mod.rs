@@ -21,7 +21,8 @@ use tower::ServiceExt;
 
 pub async fn app() -> (Router, SqlitePool) {
     let pool = db::en_memoria().await;
-    let config = Config::desde(|_| None).unwrap();
+    let config =
+        Config::desde(|nombre| (nombre == "ANITECA_METADATOS").then(|| "false".into())).unwrap();
     let anies = AniEs::new(config.anies.clone(), Limites::from(&config));
     let estado = Estado {
         config: Arc::new(config),

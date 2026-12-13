@@ -92,26 +92,31 @@ pub async fn comprobar_si_toca(
     titulo: &str,
     ahora: i64,
 ) -> Option<Cambio> {
-    let anime = match animes::obtener(pool, titulo).await {
-        Ok(anime) => anime,
-        Err(error) => {
-            tracing::warn!(%titulo, %error, "No se pudo consultar el anime");
-            return None;
-        }
-    };
-    if anime
-        .and_then(|anime| anime.comprobado)
-        .is_some_and(|fecha| ahora.saturating_sub(fecha) <= UMBRAL_FICHA)
-    {
-        return None;
-    }
-    match comprobar_anime(pool, cache, titulo, Origen::Usuario, ahora).await {
-        Ok(cambio) => Some(cambio),
+    match comprobar_si_toca_resultado(pool, cache, titulo, ahora).await {
+        Ok(cambio) => cambio,
         Err(error) => {
             tracing::warn!(%titulo, %error, "No se pudo comprobar el anime");
             None
         }
     }
+}
+
+pub async fn comprobar_si_toca_resultado(
+    pool: &SqlitePool,
+    cache: &ConCache,
+    titulo: &str,
+    ahora: i64,
+) -> Result<Option<Cambio>, FuenteError> {
+    let anime = animes::obtener(pool, titulo).await.map_err(error_db)?;
+    if anime
+        .and_then(|anime| anime.comprobado)
+        .is_some_and(|fecha| ahora.saturating_sub(fecha) <= UMBRAL_FICHA)
+    {
+        return Ok(None);
+    }
+    comprobar_anime(pool, cache, titulo, Origen::Usuario, ahora)
+        .await
+        .map(Some)
 }
 
 pub async fn seleccion_diaria(pool: &SqlitePool) -> Result<Vec<String>, sqlx::Error> {

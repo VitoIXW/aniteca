@@ -45,7 +45,10 @@ async fn app(fuente: Arc<FuenteFalsa>, catalogo: bool) -> (Router, SqlitePool, S
     };
     let (token, _) = aniteca::modelo::sesiones::crear(&pool, id).await.unwrap();
     let estado = Estado {
-        config: Arc::new(Config::desde(|_| None).unwrap()),
+        config: Arc::new(
+            Config::desde(|nombre| (nombre == "ANITECA_METADATOS").then(|| "false".into()))
+                .unwrap(),
+        ),
         pool: pool.clone(),
         intentos: Arc::new(Intentos::default()),
         fuente: Arc::new(ConCache::new(origen.clone(), origen)),
@@ -245,11 +248,62 @@ async fn csrf_y_fallo_de_fuente() {
     );
     let fuente =
         Arc::new(FuenteFalsa::new().fallar_con(FuenteError::Fallo("fallo ficticio".into())));
-    let (app, _, cookie, _) = app(fuente, false).await;
+    let (app, _, cookie, _) = app(fuente.clone(), false).await;
     let (status, html) = get(&app, "/anime?t=Naruto", &cookie).await;
     assert_eq!(status, StatusCode::BAD_GATEWAY);
     assert!(html.contains("No se pudo obtener"));
     assert!(html.contains("Buscar"));
+    assert_eq!(fuente.llamadas_episodios(), 1);
+}
+
+#[tokio::test]
+async fn fallo_de_actualizacion_muestra_datos_guardados_sin_reintentar() {
+    let fuente =
+        Arc::new(FuenteFalsa::new().fallar_con(FuenteError::Fallo("fallo ficticio".into())));
+    let (app, pool, cookie, _) = app(fuente.clone(), false).await;
+    animes::actualizar_total(&pool, "Naruto", 3, Some("tv"))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE animes SET comprobado = unixepoch() - 2400 WHERE titulo = 'Naruto'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (status, html) = get(&app, "/anime?t=Naruto", &cookie).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("No se pudo actualizar desde JKAnime; mostrando datos guardados"));
+    assert!(html.contains("id=\"ep-3\""));
+    assert_eq!(fuente.llamadas_episodios(), 1);
+}
+
+#[tokio::test]
+async fn entradas_malas_rechazadas_sin_cambiar_progreso() {
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("Naruto", 3, "tv"));
+    let (app, pool, cookie, id) = app(fuente, false).await;
+    assert_eq!(
+        get(&app, "/anime", &cookie).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    let (_, html) = get(&app, "/anime?t=Naruto", &cookie).await;
+    let token = csrf(&html);
+    for ruta in ["visto", "hasta"] {
+        for ep in ["abc", "0", "4", "99999999999"] {
+            let respuesta = post(
+                &app,
+                &format!("/anime/{ruta}"),
+                &cookie,
+                &format!("t=Naruto&csrf={token}&ep={ep}&visto=1"),
+            )
+            .await;
+            assert_eq!(respuesta.status(), StatusCode::BAD_REQUEST, "{ruta}: {ep}");
+            assert!(
+                progreso::estados(&pool, id, "Naruto")
+                    .await
+                    .unwrap()
+                    .is_empty(),
+                "{ruta}: {ep}"
+            );
+        }
+    }
 }
 
 #[tokio::test]

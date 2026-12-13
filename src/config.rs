@@ -14,6 +14,7 @@ pub struct Config {
     pub timeout: Duration,
     pub timeout_auto: Duration,
     pub cookie_segura: bool,
+    pub metadatos: bool,
 }
 
 impl Config {
@@ -99,6 +100,7 @@ impl Config {
             timeout: Duration::from_secs(timeout_seg),
             timeout_auto: Duration::from_secs(timeout_auto_seg),
             cookie_segura: numero(&vars, "ANITECA_COOKIE_SEGURA", false)?,
+            metadatos: numero(&vars, "ANITECA_METADATOS", true)?,
         })
     }
 }
@@ -126,6 +128,7 @@ mod pruebas {
         assert_eq!(config.timeout, Duration::from_secs(20));
         assert_eq!(config.timeout_auto, Duration::from_secs(60));
         assert!(!config.cookie_segura);
+        assert!(config.metadatos);
     }
 
     #[test]
@@ -133,6 +136,18 @@ mod pruebas {
         let error =
             Config::desde(|nombre| (nombre == "ANITECA_PUERTO").then(|| "abc".into())).unwrap_err();
         assert!(error.to_string().contains("ANITECA_PUERTO"));
+    }
+
+    #[test]
+    fn metadatos_se_pueden_desactivar_y_rechazan_valores_invalidos() {
+        let config =
+            Config::desde(|nombre| (nombre == "ANITECA_METADATOS").then(|| "false".into()))
+                .unwrap();
+        assert!(!config.metadatos);
+        let error =
+            Config::desde(|nombre| (nombre == "ANITECA_METADATOS").then(|| "quizás".into()))
+                .unwrap_err();
+        assert!(error.to_string().contains("ANITECA_METADATOS"));
     }
 
     #[test]
@@ -174,6 +189,7 @@ mod pruebas {
             "ANITECA_TIMEOUT_SEG",
             "ANITECA_TIMEOUT_AUTO_SEG",
             "ANITECA_COOKIE_SEGURA",
+            "ANITECA_METADATOS",
         ] {
             let invalido = if nombre == "ANITECA_DB" || nombre == "ANITECA_ANIES" {
                 ""

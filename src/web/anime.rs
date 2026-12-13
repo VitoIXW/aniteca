@@ -16,7 +16,7 @@ use super::{
     pagina,
 };
 use crate::{
-    comprobador::{comprobar_anime, comprobar_si_toca},
+    comprobador::{comprobar_anime, comprobar_si_toca_resultado},
     fuente::{Fuente, cache::Origen},
     metadatos,
     modelo::{animes, nuevos, progreso, seguimiento},
@@ -41,7 +41,7 @@ pub struct Accion {
     #[serde(default)]
     csrf: String,
     valor: Option<u8>,
-    ep: Option<u32>,
+    ep: Option<String>,
     visto: Option<u8>,
 }
 
@@ -81,6 +81,7 @@ struct PaginaAnime<'a> {
     continuar_ep: Option<u32>,
     episodios: Vec<FilaEp>,
     hay_nuevos: bool,
+    aviso_actualizacion: bool,
 }
 
 #[derive(Template)]
@@ -178,31 +179,26 @@ pub async fn ficha(
     validar_titulo(&datos.t)?;
     let titulo = datos.t;
     animes::asegurar(&estado.pool, &titulo).await?;
-    let pool = estado.pool.clone();
-    let cliente = estado.cliente.clone();
-    let titulo_metadatos = titulo.clone();
-    tokio::spawn(async move {
-        metadatos::actualizar_si_toca(&pool, &cliente, &titulo_metadatos).await;
-    });
+    if estado.config.metadatos {
+        let pool = estado.pool.clone();
+        let cliente = estado.cliente.clone();
+        let titulo_metadatos = titulo.clone();
+        tokio::spawn(async move {
+            metadatos::actualizar_si_toca(&pool, &cliente, &titulo_metadatos).await;
+        });
+    }
     let ahora = chrono::Utc::now().timestamp();
-    comprobar_si_toca(&estado.pool, &estado.fuente, &titulo, ahora).await;
+    let fallo = comprobar_si_toca_resultado(&estado.pool, &estado.fuente, &titulo, ahora)
+        .await
+        .err();
     let anime = animes::obtener(&estado.pool, &titulo)
         .await?
         .ok_or(AppError(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Anime no disponible",
         ))?;
-    if anime
-        .comprobado
-        .is_none_or(|fecha| ahora.saturating_sub(fecha) > 1800)
-    {
-        if estado.fuente.episodios(&titulo).await.is_err() {
-            return Ok(error_fuente(&sesion));
-        }
-        return Err(AppError(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "No se pudo guardar el anime",
-        ));
+    if fallo.is_some() && anime.comprobado.is_none() {
+        return Ok(error_fuente(&sesion));
     }
     let marca = seguimiento::marca(&estado.pool, sesion.usuario.id, &titulo).await?;
     let estados = progreso::estados(&estado.pool, sesion.usuario.id, &titulo).await?;
@@ -260,6 +256,7 @@ pub async fn ficha(
         continuar_ep,
         episodios,
         hay_nuevos: !nuevos.is_empty(),
+        aviso_actualizacion: fallo.is_some(),
     };
     Ok(super::pagina(pagina).into_response())
 }
@@ -299,7 +296,10 @@ async fn total(estado: &Estado, sesion: &Sesion, titulo: &str) -> Result<u32, Re
 fn episodio(datos: &Accion, total: u32) -> Result<u32, AppError> {
     let ep = datos
         .ep
-        .ok_or(AppError(StatusCode::BAD_REQUEST, "Falta el episodio"))?;
+        .as_deref()
+        .ok_or(AppError(StatusCode::BAD_REQUEST, "Falta el episodio"))?
+        .parse::<u32>()
+        .map_err(|_| AppError(StatusCode::BAD_REQUEST, "Episodio inválido"))?;
     if ep == 0 || ep > total {
         Err(AppError(StatusCode::BAD_REQUEST, "Episodio fuera de rango"))
     } else {
