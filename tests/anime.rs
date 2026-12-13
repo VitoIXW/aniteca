@@ -861,3 +861,17 @@ async fn ficha_sin_progreso_ofrece_empezar() {
     assert!(html.contains("Empezar"));
     assert!(html.contains("/ver?t=Naruto&#38;ep=1"));
 }
+
+#[tokio::test]
+async fn ficha_marca_anime_visto_entero() {
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("Naruto", 2, "tv"));
+    let (app, pool, cookie, id) = app(fuente, false).await;
+    animes::guardar_metadatos(&pool, "Naruto", metadatos_completos())
+        .await
+        .unwrap();
+    let (_, antes) = get(&app, "/anime?t=Naruto", &cookie).await;
+    assert!(!antes.contains("Visto entero"));
+    progreso::marcar_todo(&pool, id, "Naruto", 2).await.unwrap();
+    let (_, despues) = get(&app, "/anime?t=Naruto", &cookie).await;
+    assert!(despues.contains("Visto entero"));
+}

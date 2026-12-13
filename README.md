@@ -20,7 +20,8 @@ en modo `--json` para obtener episodios y enlaces de vídeo.
   filas de portadas: Continuar viendo, Episodios nuevos, Esperando, Viendo,
   Para ver luego e Historial.
 - **Buscar** con resultados en rejilla de portadas.
-- **Mi lista** con filtros (Viendo, Esperando, Para ver luego, Con nuevos).
+- **Mi lista** con filtros (Viendo, Esperando, Para ver luego, Con nuevos y
+  Vistos: los animes terminados).
 - **Ficha** de cada anime con géneros, estudio, temporada, sinopsis,
   temporadas y relacionados y «Te puede gustar»; episodios por páginas de 100
   con progreso, visto y «marcar hasta aquí».

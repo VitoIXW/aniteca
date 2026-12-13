@@ -29,14 +29,16 @@ enum Filtro {
     Esperando,
     Luego,
     Nuevos,
+    Vistos,
 }
 
-const FILTROS: [(Filtro, &str, &str); 5] = [
+const FILTROS: [(Filtro, &str, &str); 6] = [
     (Filtro::Todo, "todo", "Todo"),
     (Filtro::Viendo, "viendo", "Viendo"),
     (Filtro::Esperando, "esperando", "Esperando"),
     (Filtro::Luego, "luego", "Para ver luego"),
     (Filtro::Nuevos, "nuevos", "Con nuevos"),
+    (Filtro::Vistos, "vistos", "Vistos"),
 ];
 
 impl Filtro {
@@ -54,6 +56,7 @@ impl Filtro {
             Filtro::Esperando => "No estás esperando ningún anime.",
             Filtro::Luego => "No tienes nada guardado para ver luego.",
             Filtro::Nuevos => "No hay episodios nuevos por ahora.",
+            Filtro::Vistos => "Aún no has terminado ningún anime.",
         }
     }
 }
@@ -115,6 +118,7 @@ pub async fn pagina_lista(
                 (Filtro::Viendo, "Viendo"),
                 (Filtro::Esperando, "Esperando"),
                 (Filtro::Luego, "Para ver luego"),
+                (Filtro::Vistos, "Visto"),
             ];
             for (grupo, subtitulo) in grupos {
                 if filtro != Filtro::Todo && filtro != grupo {
@@ -123,6 +127,7 @@ pub async fn pagina_lista(
                 let filas = match grupo {
                     Filtro::Viendo => listas::viendo(&estado.pool, uid).await?,
                     Filtro::Esperando => listas::esperando(&estado.pool, uid).await?,
+                    Filtro::Vistos => listas::vistos(&estado.pool, uid).await?,
                     _ => listas::para_ver_luego(&estado.pool, uid).await?,
                 };
                 for fila in filas {

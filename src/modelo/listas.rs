@@ -77,21 +77,71 @@ pub async fn para_ver_luego(
     Ok(filas.into_iter().map(fila).collect())
 }
 
+/// Condición SQL de «anime terminado» para el usuario `?`: total conocido,
+/// ya no está en emisión y todos sus episodios están marcados como vistos.
+/// Espera el anime con el alias `a` y el usuario como primer parámetro.
+macro_rules! terminado {
+    () => {
+        "(a.total > 0 AND COALESCE(a.estado, '') NOT LIKE '%emisi%' AND \
+     (SELECT count(DISTINCT p.episodio) FROM progreso p WHERE p.usuario_id = ? AND p.titulo = a.titulo \
+     AND p.visto = 1 AND p.episodio BETWEEN 1 AND a.total) >= a.total)"
+    };
+}
+
+/// Animes que el usuario ha terminado (ver `terminado!`), el último primero.
+pub async fn vistos(pool: &SqlitePool, usuario_id: i64) -> Result<Vec<FilaAnime>, sqlx::Error> {
+    let consulta = concat!(
+        "SELECT a.titulo, a.portada, a.total, NULL AS episodio, 0.0 AS segundo, 0.0 AS duracion, 0 AS nuevos, \
+         (SELECT max(p.actualizado) FROM progreso p WHERE p.usuario_id = ? AND p.titulo = a.titulo) AS actualizado \
+         FROM animes a WHERE ",
+        terminado!(),
+        " ORDER BY actualizado DESC, a.titulo COLLATE NOCASE"
+    );
+    let filas = sqlx::query(consulta)
+        .bind(usuario_id)
+        .bind(usuario_id)
+        .fetch_all(pool)
+        .await?;
+    Ok(filas.into_iter().map(fila).collect())
+}
+
+/// Si el usuario ha terminado este anime (ver `terminado!`).
+pub async fn terminado(
+    pool: &SqlitePool,
+    usuario_id: i64,
+    titulo: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(concat!(
+        "SELECT EXISTS(SELECT 1 FROM animes a WHERE a.titulo = ? AND ",
+        terminado!(),
+        ")"
+    ))
+    .bind(titulo)
+    .bind(usuario_id)
+    .fetch_one(pool)
+    .await
+}
+
 async fn seguidos(
     pool: &SqlitePool,
     usuario_id: i64,
     esperando: bool,
 ) -> Result<Vec<FilaAnime>, sqlx::Error> {
-    let filas = sqlx::query(
+    // Los terminados salen en «Vistos», no aquí.
+    let consulta = concat!(
         "SELECT s.titulo, a.portada, a.total, NULL AS episodio, 0.0 AS segundo, 0.0 AS duracion, \
          (SELECT count(*) FROM episodios_nuevos n WHERE n.usuario_id = s.usuario_id AND n.titulo = s.titulo) AS nuevos, \
          s.desde AS actualizado FROM seguimientos s LEFT JOIN animes a ON a.titulo = s.titulo \
-         WHERE s.usuario_id = ? AND s.esperando = ? ORDER BY s.desde DESC, s.titulo COLLATE NOCASE",
-    )
-    .bind(usuario_id)
-    .bind(esperando)
-    .fetch_all(pool)
-    .await?;
+         WHERE s.usuario_id = ? AND s.esperando = ? AND NOT COALESCE(",
+        terminado!(),
+        ", 0) ORDER BY s.desde DESC, s.titulo COLLATE NOCASE"
+    );
+    let filas = sqlx::query(consulta)
+        .bind(usuario_id)
+        .bind(esperando)
+        .bind(usuario_id)
+        .fetch_all(pool)
+        .await?;
     Ok(filas.into_iter().map(fila).collect())
 }
 

@@ -20,7 +20,7 @@ use crate::{
     comprobador::{comprobar_anime, comprobar_si_toca_resultado},
     fuente::{Fuente, FuenteError, cache::Origen},
     metadatos,
-    modelo::{animes, nuevos, progreso, seguimiento},
+    modelo::{animes, listas, nuevos, progreso, seguimiento},
 };
 
 const EPISODIOS_POR_PAGINA: u32 = 100;
@@ -91,6 +91,7 @@ struct PaginaAnime<'a> {
     viendo: bool,
     esperando: bool,
     luego: bool,
+    visto_entero: bool,
     empezar: bool,
     continuar_url: Option<String>,
     continuar_ep: Option<u32>,
@@ -306,6 +307,7 @@ pub async fn ficha(
         });
     }
     let marca = seguimiento::marca(&estado.pool, sesion.usuario.id, &titulo).await?;
+    let visto_entero = listas::terminado(&estado.pool, sesion.usuario.id, &titulo).await?;
     let estados = progreso::estados(&estado.pool, sesion.usuario.id, &titulo).await?;
     let nuevos: HashSet<u32> = nuevos::de_usuario(&estado.pool, sesion.usuario.id)
         .await?
@@ -415,6 +417,7 @@ pub async fn ficha(
         viendo: marca.viendo,
         esperando: marca.esperando,
         luego: marca.luego,
+        visto_entero,
         empezar,
         continuar_url,
         continuar_ep,

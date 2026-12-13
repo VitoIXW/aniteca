@@ -8,6 +8,7 @@
   <div class="heroe-texto">
     <h1>{{ titulo }}</h1>
     <div class="heroe-meta">
+      {% if visto_entero %}<span class="etiqueta acento"><svg class="icono icono-mini" aria-hidden="true"><use href="#i-visto"/></svg>Visto entero</span>{% endif %}
       {% if let Some(estado) = estado %}<span class="etiqueta acento">{{ estado }}</span>{% endif %}
       {% for genero in generos %}<span class="etiqueta">{{ genero }}</span>{% endfor %}
       {% if let Some(estudio) = estudio %}<span class="etiqueta">{{ estudio }}</span>{% endif %}

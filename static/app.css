@@ -205,6 +205,7 @@ a.chip:hover { background: var(--superficie-3); }
   display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 4px;
   border: 1px solid #ffffff40; font-size: .75rem; font-weight: 600; color: var(--texto);
 }
+.etiqueta .icono-mini { width: 14px; height: 14px; margin-right: 4px; }
 .etiqueta.acento { border-color: var(--acento); color: color-mix(in srgb, var(--acento) 55%, #fff); }
 
 .insignia {

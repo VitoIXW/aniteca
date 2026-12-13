@@ -1,7 +1,7 @@
 #[allow(dead_code)]
 mod comun;
 
-use aniteca::modelo::{animes, nuevos, seguimiento, sesiones, usuarios};
+use aniteca::modelo::{animes, nuevos, progreso, seguimiento, sesiones, usuarios};
 use axum::http::StatusCode;
 
 async fn usuario(pool: &sqlx::SqlitePool, nombre: &str) -> (i64, String) {
@@ -132,4 +132,62 @@ async fn lista_requiere_sesion() {
     let (app, _) = comun::app().await;
     let (estado, _) = comun::html(&app, "/lista", None).await;
     assert_ne!(estado, StatusCode::OK);
+}
+
+async fn serie(pool: &sqlx::SqlitePool, titulo: &str, total: u32, estado: &str) {
+    animes::actualizar_total(pool, titulo, total, Some("tv"))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE animes SET estado = ? WHERE titulo = ?")
+        .bind(estado)
+        .bind(titulo)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn anime_concluido_y_todo_visto_pasa_a_vistos() {
+    let (app, pool) = comun::app().await;
+    let (id, cookie) = usuario(&pool, "ana").await;
+    serie(&pool, "Serie corta", 3, "Concluido").await;
+    seguimiento::marcar_viendo(&pool, id, "Serie corta", true)
+        .await
+        .unwrap();
+    progreso::marcar_todo(&pool, id, "Serie corta", 3)
+        .await
+        .unwrap();
+
+    let (_, vistos) = comun::html(&app, "/lista?f=vistos", Some(&cookie)).await;
+    assert!(tiene(&vistos, "Serie corta"));
+    assert!(vistos.contains("aria-current=\"page\">Vistos<"));
+    let (_, viendo) = comun::html(&app, "/lista?f=viendo", Some(&cookie)).await;
+    assert!(!tiene(&viendo, "Serie corta"));
+    let (_, todo) = comun::html(&app, "/lista", Some(&cookie)).await;
+    assert_eq!(todo.matches("/anime?t=Serie%20corta").count(), 1);
+    assert!(todo.contains("<span class=\"cartel-sub\">Visto</span>"));
+}
+
+#[tokio::test]
+async fn sin_terminar_o_en_emision_no_es_visto() {
+    let (app, pool) = comun::app().await;
+    let (id, cookie) = usuario(&pool, "ana").await;
+    serie(&pool, "A medias", 3, "Concluido").await;
+    serie(&pool, "En curso", 3, "En emisión").await;
+    progreso::marcar_hasta(&pool, id, "A medias", 2)
+        .await
+        .unwrap();
+    progreso::marcar_todo(&pool, id, "En curso", 3)
+        .await
+        .unwrap();
+    seguimiento::marcar_esperando(&pool, id, "En curso", true)
+        .await
+        .unwrap();
+
+    let (_, vistos) = comun::html(&app, "/lista?f=vistos", Some(&cookie)).await;
+    assert!(!tiene(&vistos, "A medias"));
+    assert!(!tiene(&vistos, "En curso"));
+    assert!(vistos.contains("Aún no has terminado ningún anime."));
+    let (_, esperando) = comun::html(&app, "/lista?f=esperando", Some(&cookie)).await;
+    assert!(tiene(&esperando, "En curso"));
 }
