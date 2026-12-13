@@ -2,9 +2,67 @@ use std::{path::PathBuf, process::Stdio, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use serde::de::DeserializeOwned;
-use tokio::{io::AsyncReadExt, process::Command, sync::Semaphore};
+use tokio::{
+    io::AsyncReadExt,
+    process::{Child, Command},
+    sync::Semaphore,
+};
 
 use super::{Episodios, Fuente, FuenteError, Video};
+
+struct GrupoProceso {
+    pid: libc::pid_t,
+    activo: bool,
+    proceso: Option<Child>,
+}
+
+impl GrupoProceso {
+    fn nuevo(proceso: Child) -> Self {
+        Self {
+            pid: proceso.id().expect("PID del proceso hijo") as libc::pid_t,
+            activo: true,
+            proceso: Some(proceso),
+        }
+    }
+
+    fn proceso(&mut self) -> &mut Child {
+        self.proceso.as_mut().expect("proceso hijo disponible")
+    }
+
+    fn dejar_proceso_recogido(&mut self) {
+        self.proceso.take();
+    }
+
+    fn matar(&mut self) -> std::io::Result<()> {
+        if !self.activo {
+            return Ok(());
+        }
+        // SAFETY: el proceso hijo fue creado en un grupo nuevo cuyo identificador es su PID.
+        let resultado = unsafe { libc::killpg(self.pid, libc::SIGKILL) };
+        if resultado == 0 {
+            self.activo = false;
+            return Ok(());
+        }
+        let error = std::io::Error::last_os_error();
+        if error.raw_os_error() == Some(libc::ESRCH) {
+            self.activo = false;
+            Ok(())
+        } else {
+            Err(error)
+        }
+    }
+}
+
+impl Drop for GrupoProceso {
+    fn drop(&mut self) {
+        let _ = self.matar();
+        if let Some(mut proceso) = self.proceso.take() {
+            tokio::spawn(async move {
+                let _ = proceso.wait().await;
+            });
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct Limites {
@@ -83,45 +141,59 @@ impl AniEs {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
+            .process_group(0)
             .kill_on_drop(true);
         let tiempo = if automatica {
             self.limites.tiempo_auto
         } else {
             self.limites.tiempo
         };
-        let mut proceso = comando
+        let proceso = comando
             .spawn()
             .map_err(|e| FuenteError::Fallo(e.to_string()))?;
-        let mut stdout = proceso.stdout.take().expect("stdout conectado");
-        let mut stderr = proceso.stderr.take().expect("stderr conectado");
-        let lectura_stdout = tokio::spawn(async move {
-            let mut datos = Vec::new();
-            stdout.read_to_end(&mut datos).await.map(|_| datos)
-        });
-        let lectura_stderr = tokio::spawn(async move {
-            let mut datos = Vec::new();
-            stderr.read_to_end(&mut datos).await.map(|_| datos)
-        });
-        let estado = match tokio::time::timeout(tiempo, proceso.wait()).await {
-            Ok(resultado) => resultado.map_err(|e| FuenteError::Fallo(e.to_string()))?,
-            Err(_) => {
-                proceso
-                    .kill()
-                    .await
-                    .map_err(|e| FuenteError::Fallo(e.to_string()))?;
-                lectura_stdout.abort();
-                lectura_stderr.abort();
-                return Err(FuenteError::TiempoAgotado);
-            }
+        let mut grupo = GrupoProceso::nuevo(proceso);
+        let mut stdout = grupo.proceso().stdout.take().expect("stdout conectado");
+        let mut stderr = grupo.proceso().stderr.take().expect("stderr conectado");
+        let mut salida = Vec::new();
+        let mut error = Vec::new();
+        let ejecucion = async {
+            tokio::join!(
+                grupo.proceso().wait(),
+                stdout.read_to_end(&mut salida),
+                stderr.read_to_end(&mut error)
+            )
         };
-        let salida = lectura_stdout
-            .await
-            .map_err(|e| FuenteError::Fallo(e.to_string()))?
-            .map_err(|e| FuenteError::Fallo(e.to_string()))?;
-        let error = lectura_stderr
-            .await
-            .map_err(|e| FuenteError::Fallo(e.to_string()))?
-            .map_err(|e| FuenteError::Fallo(e.to_string()))?;
+        let (estado, lectura_stdout, lectura_stderr) =
+            match tokio::time::timeout(tiempo, ejecucion).await {
+                Ok(resultado) => resultado,
+                Err(_) => {
+                    let termino_bien = grupo
+                        .proceso()
+                        .try_wait()
+                        .map_err(|e| FuenteError::Fallo(e.to_string()))?
+                        .is_some_and(|estado| estado.success());
+                    grupo
+                        .matar()
+                        .map_err(|e| FuenteError::Fallo(e.to_string()))?;
+                    grupo
+                        .proceso()
+                        .wait()
+                        .await
+                        .map_err(|e| FuenteError::Fallo(e.to_string()))?;
+                    grupo.dejar_proceso_recogido();
+                    return if termino_bien {
+                        Err(FuenteError::Fallo(
+                            "La salida de ani-es no se cerró dentro del plazo".into(),
+                        ))
+                    } else {
+                        Err(FuenteError::TiempoAgotado)
+                    };
+                }
+            };
+        let estado = estado.map_err(|e| FuenteError::Fallo(e.to_string()))?;
+        grupo.dejar_proceso_recogido();
+        lectura_stdout.map_err(|e| FuenteError::Fallo(e.to_string()))?;
+        lectura_stderr.map_err(|e| FuenteError::Fallo(e.to_string()))?;
         if !estado.success() {
             let stderr = String::from_utf8_lossy(&error);
             let mensaje = stderr

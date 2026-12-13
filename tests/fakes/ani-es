@@ -5,6 +5,11 @@ printf 'inicio\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$$" "$HOME" "$TMPDIR" "$(
 
 case "${FALSO_MODO-ok}" in
   lento) exec sleep 5 ;;
+  nieto|tuberias_abiertas)
+    sleep 30 &
+    printf 'nieto\t%s\n' "$!" >> "$FALSO_LOG"
+    if [[ "$FALSO_MODO" == nieto ]]; then sleep 30; fi
+    ;;
   error2|error3|error4)
     printf 'ani-es: anterior\nruido\nani-es: mensaje final\n' >&2
     exit "${FALSO_MODO#error}"
