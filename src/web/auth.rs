@@ -5,10 +5,12 @@ use std::{
 };
 
 use axum::{
+    Json,
     extract::FromRequestParts,
     http::{StatusCode, request::Parts},
     response::{IntoResponse, Redirect, Response},
 };
+use serde_json::json;
 
 use super::{Estado, error::AppError};
 use crate::modelo::{sesiones, usuarios::Usuario};
@@ -134,6 +136,13 @@ impl FromRequestParts<Estado> for Sesion {
                 Ok(Some((usuario, csrf))) => return Ok(Self { usuario, csrf }),
                 Ok(None) => {}
                 Err(_) => {
+                    if parts.uri.path().starts_with("/api/") {
+                        return Err((
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            Json(json!({"error": "Error de base de datos"})),
+                        )
+                            .into_response());
+                    }
                     return Err(AppError(
                         StatusCode::INTERNAL_SERVER_ERROR,
                         "Error de base de datos",
@@ -143,7 +152,11 @@ impl FromRequestParts<Estado> for Sesion {
             }
         }
         if parts.uri.path().starts_with("/api/") {
-            return Err(AppError(StatusCode::UNAUTHORIZED, "Sesión necesaria").into_response());
+            return Err((
+                StatusCode::UNAUTHORIZED,
+                Json(json!({"error": "Sesión necesaria"})),
+            )
+                .into_response());
         }
         let destino = match crate::modelo::usuarios::hay_usuarios(&estado.pool).await {
             Ok(true) => "/entrar",

@@ -4,13 +4,14 @@ pub mod auth;
 pub mod cuenta;
 pub mod error;
 pub mod inicio;
+pub mod ver;
 
 use std::sync::Arc;
 
 use askama::Template;
 use axum::{
     Router,
-    extract::{Form, State},
+    extract::{DefaultBodyLimit, Form, State},
     http::{HeaderValue, StatusCode, header},
     response::{Html, IntoResponse, Redirect, Response},
     routing::{get, post},
@@ -53,6 +54,12 @@ pub fn router(estado: Estado) -> Router {
         .route("/cuenta/contrasena", post(cuenta::cambiar))
         .route("/buscar", get(anime::buscar))
         .route("/anime", get(anime::ficha))
+        .route("/ver", get(ver::pagina_ver))
+        .route("/api/video", get(ver::api_video))
+        .route(
+            "/api/progreso",
+            post(ver::api_progreso).layer(DefaultBodyLimit::max(4096)),
+        )
         .route("/anime/viendo", post(anime::viendo))
         .route("/anime/esperando", post(anime::esperando))
         .route("/anime/visto", post(anime::visto))
@@ -75,6 +82,33 @@ pub fn router(estado: Estado) -> Router {
                 (
                     [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
                     include_bytes!("../../static/anime.js").as_slice(),
+                )
+            }),
+        )
+        .route(
+            "/static/player.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_bytes!("../../static/player.js").as_slice(),
+                )
+            }),
+        )
+        .route(
+            "/static/hls.min.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_bytes!("../../static/hls.min.js").as_slice(),
+                )
+            }),
+        )
+        .route(
+            "/static/LICENSE-hls.js.txt",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+                    include_bytes!("../../static/LICENSE-hls.js.txt").as_slice(),
                 )
             }),
         )

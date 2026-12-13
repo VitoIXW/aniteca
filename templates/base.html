@@ -13,5 +13,6 @@
 <nav><a href="/">Inicio</a><a href="/buscar">Buscar</a><a href="/cuenta">Cuenta</a>{% if ctx.es_admin %}<a href="/admin/usuarios">Usuarios</a>{% endif %}<form method="post" action="/salir"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><button type="submit">Salir</button></form></nav>
 {% endif %}
 <main>{% block contenido %}{% endblock %}</main>
+<footer><a href="/static/LICENSE-hls.js.txt">Licencia de hls.js</a></footer>
 </body>
 </html>

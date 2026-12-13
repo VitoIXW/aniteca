@@ -108,7 +108,7 @@ fn enlace_ver(titulo: &str, episodio: u32) -> String {
     format!("/ver?t={}&ep={episodio}", codificar(titulo))
 }
 
-fn validar_titulo(titulo: &str) -> Result<(), AppError> {
+pub(crate) fn validar_titulo(titulo: &str) -> Result<(), AppError> {
     if titulo.trim().is_empty() {
         Err(AppError(
             StatusCode::BAD_REQUEST,
@@ -294,18 +294,24 @@ async fn total(estado: &Estado, sesion: &Sesion, titulo: &str) -> Result<u32, Re
         })
 }
 
-fn episodio(datos: &Accion, total: u32) -> Result<u32, AppError> {
-    let ep = datos
-        .ep
-        .as_deref()
+pub(crate) fn validar_episodio(
+    ep: Option<&str>,
+    total: u32,
+    fuera_rango: StatusCode,
+) -> Result<u32, AppError> {
+    let ep = ep
         .ok_or(AppError(StatusCode::BAD_REQUEST, "Falta el episodio"))?
         .parse::<u32>()
         .map_err(|_| AppError(StatusCode::BAD_REQUEST, "Episodio inválido"))?;
     if ep == 0 || ep > total {
-        Err(AppError(StatusCode::BAD_REQUEST, "Episodio fuera de rango"))
+        Err(AppError(fuera_rango, "Episodio fuera de rango"))
     } else {
         Ok(ep)
     }
+}
+
+fn episodio(datos: &Accion, total: u32) -> Result<u32, AppError> {
+    validar_episodio(datos.ep.as_deref(), total, StatusCode::BAD_REQUEST)
 }
 
 fn bandera(valor: Option<u8>) -> Result<bool, AppError> {

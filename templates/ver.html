@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block contenido %}
+<a class="volver" href="{{ ficha_url }}">‹ Volver a la ficha</a>
+<h1>{{ titulo }}</h1>
+<h2>Episodio {{ episodio }}</h2>
+<video id="reproductor" playsinline controls preload="metadata" data-titulo="{{ titulo }}" data-ep="{{ episodio }}" data-total="{{ total }}" data-inicio="{{ inicio }}" data-csrf="{{ ctx.csrf }}"></video>
+<p id="error-reproductor" class="error" role="alert" hidden></p>
+<div class="navegacion-episodios">
+{% if let Some(anterior_url) = anterior_url %}<a class="boton" href="{{ anterior_url }}">← Episodio anterior</a>{% endif %}
+{% if let Some(siguiente_url) = siguiente_url %}<a id="siguiente-episodio" class="boton" href="{{ siguiente_url }}">Siguiente episodio →</a>{% endif %}
+</div>
+<script src="/static/hls.min.js" defer></script>
+<script src="/static/player.js" defer></script>
+{% endblock %}
