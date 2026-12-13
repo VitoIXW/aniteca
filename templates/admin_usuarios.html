@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block contenido %}
+<h1>Usuarios</h1>
+{% if !mensaje.is_empty() %}<p class="error">{{ mensaje }}</p>{% endif %}
+<h2>Crear usuario</h2>
+<form method="post" action="/admin/usuarios">
+<input type="hidden" name="csrf" value="{{ ctx.csrf }}">
+<label>Nombre <input name="nombre" required maxlength="32"></label>
+<label>Contraseña inicial <input type="password" name="contrasena" minlength="8" required></label>
+<label><input type="checkbox" name="es_admin"> Administrador</label>
+<button type="submit">Crear</button>
+</form>
+<h2>Usuarios existentes</h2>
+<ul>{% for usuario in usuarios %}
+<li>{{ usuario.nombre }}{% if usuario.es_admin %} (administrador){% endif %}
+<form method="post" action="/admin/usuarios/restablecer">
+<input type="hidden" name="csrf" value="{{ ctx.csrf }}"><input type="hidden" name="id" value="{{ usuario.id }}">
+<label>Contraseña nueva <input type="password" name="contrasena" minlength="8" required></label>
+<button type="submit">Restablecer contraseña</button>
+</form>
+<form method="post" action="/admin/usuarios/borrar">
+<input type="hidden" name="csrf" value="{{ ctx.csrf }}"><input type="hidden" name="id" value="{{ usuario.id }}">
+<button type="submit">Borrar</button>
+</form></li>
+{% endfor %}</ul>
+{% endblock %}

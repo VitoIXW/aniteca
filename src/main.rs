@@ -2,7 +2,10 @@ use aniteca::{
     config::Config,
     web::{Estado, router},
 };
-use std::sync::Arc;
+use std::{
+    io::{self, BufRead, IsTerminal, Write},
+    sync::Arc,
+};
 
 fn filtro_logs() -> tracing_subscriber::EnvFilter {
     tracing_subscriber::EnvFilter::try_from_default_env()
@@ -14,6 +17,16 @@ async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(filtro_logs())
         .init();
+
+    let argumentos: Vec<String> = std::env::args().skip(1).collect();
+    if !argumentos.is_empty() {
+        let resultado = ejecutar_comando(&argumentos).await;
+        if let Err(error) = resultado {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
 
     let config = Config::from_env()?;
     let pool = aniteca::db::abrir(&config.db).await?;
@@ -30,6 +43,40 @@ async fn main() -> anyhow::Result<()> {
         .with_graceful_shutdown(apagado())
         .await?;
     Ok(())
+}
+
+async fn ejecutar_comando(argumentos: &[String]) -> anyhow::Result<()> {
+    let [comando, nombre] = argumentos else {
+        anyhow::bail!("Uso: aniteca restablecer <usuario>");
+    };
+    if comando != "restablecer" {
+        anyhow::bail!("Uso: aniteca restablecer <usuario>");
+    }
+    let terminal = io::stdin().is_terminal();
+    let contrasena = leer_contrasena("Contraseña nueva: ", terminal)?;
+    if terminal {
+        let repetida = leer_contrasena("Repetir contraseña: ", true)?;
+        if contrasena != repetida {
+            anyhow::bail!("Las contraseñas no coinciden");
+        }
+    }
+    let config = Config::from_env()?;
+    let pool = aniteca::db::abrir(&config.db).await?;
+    aniteca::cli::restablecer(&pool, nombre, &contrasena).await?;
+    println!("Contraseña restablecida");
+    Ok(())
+}
+
+fn leer_contrasena(indicacion: &str, terminal: bool) -> anyhow::Result<String> {
+    if terminal {
+        eprint!("{indicacion}");
+        io::stderr().flush()?;
+    }
+    let mut linea = String::new();
+    if io::stdin().lock().read_line(&mut linea)? == 0 {
+        anyhow::bail!("No se recibió una contraseña");
+    }
+    Ok(linea.trim_end_matches(['\r', '\n']).to_owned())
 }
 
 async fn apagado() {

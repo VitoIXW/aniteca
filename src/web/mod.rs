@@ -1,4 +1,6 @@
+pub mod admin;
 pub mod auth;
+pub mod cuenta;
 pub mod error;
 
 use std::sync::Arc;
@@ -40,6 +42,14 @@ pub fn router(estado: Estado) -> Router {
         )
         .route("/entrar", get(pagina_entrar).post(entrar))
         .route("/salir", post(salir))
+        .route("/cuenta", get(cuenta::pagina_cuenta))
+        .route("/cuenta/contrasena", post(cuenta::cambiar))
+        .route(
+            "/admin/usuarios",
+            get(admin::pagina_usuarios).post(admin::crear),
+        )
+        .route("/admin/usuarios/borrar", post(admin::borrar))
+        .route("/admin/usuarios/restablecer", post(admin::restablecer))
         .with_state(estado)
 }
 
