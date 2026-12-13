@@ -245,7 +245,7 @@ async fn comprobacion_se_repite_si_ha_caducado() {
 }
 
 #[tokio::test]
-async fn ficha_larga_muestra_continuacion_y_todos_los_episodios() {
+async fn ficha_larga_muestra_la_pagina_de_continuacion() {
     let fuente = Arc::new(FuenteFalsa::new().con_anime("One Piece", 1155, "tv"));
     let (app, pool, cookie, id) = app(fuente, false).await;
     animes::asegurar(&pool, "One Piece").await.unwrap();
@@ -255,8 +255,10 @@ async fn ficha_larga_muestra_continuacion_y_todos_los_episodios() {
     let (status, html) = get(&app, "/anime?t=One%20Piece", &cookie).await;
     assert_eq!(status, StatusCode::OK);
     assert!(html.contains("Continuar: ep. 1050 · 15:02"));
-    assert!(html.contains("id=\"ep-1155\""));
-    assert!(html.contains("id=\"ep-1\""));
+    assert!(html.contains("id=\"ep-1050\""));
+    assert!(html.contains("id=\"ep-1001\""));
+    assert!(!html.contains("id=\"ep-1155\""));
+    assert!(!html.contains("id=\"ep-1\""));
     let token = csrf(&html);
     assert_eq!(
         post(
@@ -272,6 +274,87 @@ async fn ficha_larga_muestra_continuacion_y_todos_los_episodios() {
     let estados = progreso::estados(&pool, id, "One Piece").await.unwrap();
     assert_eq!(estados.len(), 1050);
     assert!((1..=1049).all(|ep| estados[&ep].visto));
+}
+
+#[tokio::test]
+async fn ficha_sin_progreso_abre_ultima_pagina_y_muestra_rangos() {
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("Serie", 250, "tv"));
+    let (app, _, cookie, _) = app(fuente, false).await;
+    let (status, html) = get(&app, "/anime?t=Serie", &cookie).await;
+    assert_eq!(status, StatusCode::OK);
+    for ep in [250, 201] {
+        assert!(html.contains(&format!("id=\"ep-{ep}\"")));
+    }
+    for ep in [200, 1] {
+        assert!(!html.contains(&format!("id=\"ep-{ep}\"")));
+    }
+    assert!(html.contains("href=\"/anime?t=Serie&#38;p=1\">1–100</a>"));
+    assert!(html.contains("href=\"/anime?t=Serie&#38;p=2\">101–200</a>"));
+    assert!(html.contains("aria-current=\"page\">201–250"));
+    assert_eq!(html.matches("class=\"paginas-episodios\"").count(), 2);
+    assert!(html.contains("data-max-ep=\"250\""));
+    assert!(html.contains("data-page-size=\"100\""));
+    assert!(html.contains("data-url-base=\"/anime?t=Serie\""));
+    assert!(html.contains("max=\"250\""));
+}
+
+#[tokio::test]
+async fn ficha_abre_pagina_del_episodio_a_continuar() {
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("Serie", 250, "tv"));
+    let (app, pool, cookie, id) = app(fuente, false).await;
+    progreso::guardar(&pool, id, "Serie", 150, 42.0, 100.0)
+        .await
+        .unwrap();
+    let (_, html) = get(&app, "/anime?t=Serie", &cookie).await;
+    for ep in [150, 101, 200] {
+        assert!(html.contains(&format!("id=\"ep-{ep}\"")));
+    }
+    assert!(!html.contains("id=\"ep-201\""));
+}
+
+#[tokio::test]
+async fn ficha_acepta_pagina_y_descarta_parametros_invalidos() {
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("Serie", 250, "tv"));
+    let (app, _, cookie, _) = app(fuente, false).await;
+    let (_, primera) = get(&app, "/anime?t=Serie&p=1", &cookie).await;
+    assert!(primera.contains("id=\"ep-1\""));
+    assert!(primera.contains("id=\"ep-100\""));
+    assert!(!primera.contains("id=\"ep-101\""));
+    for p in ["99", "abc", "0"] {
+        let (status, html) = get(&app, &format!("/anime?t=Serie&p={p}"), &cookie).await;
+        assert_eq!(status, StatusCode::OK, "{p}");
+        assert!(!html.contains("id=\"ep-200\""), "{p}");
+        assert!(html.contains("id=\"ep-250\""), "{p}");
+    }
+}
+
+#[tokio::test]
+async fn ficha_corta_no_muestra_navegacion() {
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("Serie", 50, "tv"));
+    let (app, _, cookie, _) = app(fuente, false).await;
+    let (_, html) = get(&app, "/anime?t=Serie", &cookie).await;
+    assert!(!html.contains("paginas-episodios"));
+    assert!(html.contains("id=\"ep-1\""));
+    assert!(html.contains("id=\"ep-50\""));
+}
+
+#[tokio::test]
+async fn visto_redirige_a_pagina_del_episodio() {
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("Serie", 250, "tv"));
+    let (app, _, cookie, _) = app(fuente, false).await;
+    let (_, html) = get(&app, "/anime?t=Serie", &cookie).await;
+    let respuesta = post(
+        &app,
+        "/anime/visto",
+        &cookie,
+        &format!("t=Serie&csrf={}&ep=150&visto=1", csrf(&html)),
+    )
+    .await;
+    assert_eq!(respuesta.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        respuesta.headers()[header::LOCATION],
+        "/anime?t=Serie&p=2#ep-150"
+    );
 }
 
 #[tokio::test]
@@ -385,7 +468,7 @@ async fn acciones_de_episodios_y_nuevos_redirigen_y_actualizan_datos() {
     assert_eq!(respuesta.status(), StatusCode::SEE_OTHER);
     assert_eq!(
         respuesta.headers()[header::LOCATION],
-        "/anime?t=Naruto#ep-2"
+        "/anime?t=Naruto&p=1#ep-2"
     );
     assert!(progreso::estados(&pool, id, "Naruto").await.unwrap()[&2].visto);
     post(&app, "/anime/visto", &cookie, &cuerpo("ep=2&visto=0")).await;

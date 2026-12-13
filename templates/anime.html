@@ -13,13 +13,14 @@
 <section class="episodios"><h2>Episodios</h2>
 <div class="acciones-principales">
 {% if let Some(continuar_url) = continuar_url %}<a class="boton boton-principal" href="{{ continuar_url }}" data-continuar-ep="{{ continuar_ep.unwrap() }}">▶ {{ continuar }}</a>{% else %}<span class="boton desactivado">{{ continuar }}</span>{% endif %}
-<form class="ir-episodio" data-max-ep="{{ episodios.len() }}"><label for="numero-episodio">Ir al episodio</label><div><input id="numero-episodio" type="number" min="1" max="{{ episodios.len() }}" inputmode="numeric" required><button type="submit">Ir</button></div></form>
+<form class="ir-episodio" data-max-ep="{{ total_episodios }}" data-page-size="{{ episodios_por_pagina }}" data-url-base="{{ url_anime }}"><label for="numero-episodio">Ir al episodio</label><div><input id="numero-episodio" type="number" min="1" max="{{ total_episodios }}" inputmode="numeric" required><button type="submit">Ir</button></div></form>
 </div>
 <div class="acciones-lote">
 <form method="post" action="/anime/todo"><input type="hidden" name="t" value="{{ titulo }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><button type="submit">Marcar todo como visto</button></form>
 <form method="post" action="/anime/desmarcar-todo"><input type="hidden" name="t" value="{{ titulo }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><button type="submit">Desmarcar todo</button></form>
 {% if hay_nuevos %}<form method="post" action="/anime/descartar-nuevos"><input type="hidden" name="t" value="{{ titulo }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><button type="submit">Descartar nuevos</button></form>{% endif %}
 </div>
+{% if !paginas.is_empty() %}<nav class="paginas-episodios" aria-label="Páginas de episodios">{% for pagina in paginas %}{% if pagina.actual %}<span class="actual" aria-current="page">{{ pagina.inicio }}–{{ pagina.fin }}</span>{% else %}<a href="{{ pagina.url }}">{{ pagina.inicio }}–{{ pagina.fin }}</a>{% endif %}{% endfor %}</nav>{% endif %}
 <ol class="lista-episodios" reversed>
 {% for ep in episodios %}
 <li id="ep-{{ ep.numero }}"><div class="episodio-resumen"><strong>Ep. {{ ep.numero }}</strong><span>{{ ep.estado }}</span></div><div class="episodio-acciones">
@@ -28,5 +29,7 @@
 <form method="post" action="/anime/hasta"><input type="hidden" name="t" value="{{ titulo }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><input type="hidden" name="ep" value="{{ ep.numero }}"><button type="submit">Marcar hasta aquí</button></form>
 </div></li>
 {% endfor %}
-</ol></section>
+</ol>
+{% if !paginas.is_empty() %}<nav class="paginas-episodios" aria-label="Páginas de episodios">{% for pagina in paginas %}{% if pagina.actual %}<span class="actual" aria-current="page">{{ pagina.inicio }}–{{ pagina.fin }}</span>{% else %}<a href="{{ pagina.url }}">{{ pagina.inicio }}–{{ pagina.fin }}</a>{% endif %}{% endfor %}</nav>{% endif %}
+</section>
 {% endblock %}

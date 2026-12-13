@@ -6,8 +6,14 @@ document.addEventListener('DOMContentLoaded', () => {
       event.preventDefault();
       const ep = Number(form.querySelector('input').value);
       if (Number.isInteger(ep) && ep >= 1 && ep <= Number(form.dataset.maxEp)) {
-        document.getElementById(`ep-${ep}`)?.scrollIntoView({behavior: 'smooth'});
-        history.replaceState(null, '', `#ep-${ep}`);
+        const fila = document.getElementById(`ep-${ep}`);
+        if (fila) {
+          fila.scrollIntoView({behavior: 'smooth'});
+          history.replaceState(null, '', `#ep-${ep}`);
+        } else {
+          const pagina = Math.floor((ep - 1) / Number(form.dataset.pageSize)) + 1;
+          location.assign(`${form.dataset.urlBase}&p=${pagina}#ep-${ep}`);
+        }
       }
       return;
     }

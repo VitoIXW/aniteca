@@ -22,6 +22,8 @@ use crate::{
     modelo::{animes, nuevos, progreso, seguimiento},
 };
 
+const EPISODIOS_POR_PAGINA: u32 = 100;
+
 #[derive(Deserialize)]
 pub struct Consulta {
     #[serde(default)]
@@ -32,6 +34,7 @@ pub struct Consulta {
 pub struct Titulo {
     #[serde(default)]
     t: String,
+    p: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -59,6 +62,13 @@ struct FilaEp {
     ver_url: String,
 }
 
+struct PaginaEp {
+    inicio: u32,
+    fin: u32,
+    actual: bool,
+    url: String,
+}
+
 #[derive(Template)]
 #[template(path = "buscar.html")]
 struct PaginaBuscar<'a> {
@@ -81,6 +91,10 @@ struct PaginaAnime<'a> {
     continuar_url: Option<String>,
     continuar_ep: Option<u32>,
     episodios: Vec<FilaEp>,
+    total_episodios: u32,
+    url_anime: String,
+    paginas: Vec<PaginaEp>,
+    episodios_por_pagina: u32,
     hay_nuevos: bool,
     aviso_actualizacion: bool,
 }
@@ -99,7 +113,10 @@ fn codificar(titulo: &str) -> String {
 fn destino(titulo: &str, episodio: Option<u32>) -> String {
     let mut ruta = format!("/anime?t={}", codificar(titulo));
     if let Some(ep) = episodio {
-        ruta.push_str(&format!("#ep-{ep}"));
+        ruta.push_str(&format!(
+            "&p={}#ep-{ep}",
+            (ep - 1) / EPISODIOS_POR_PAGINA + 1
+        ));
     }
     ruta
 }
@@ -230,7 +247,38 @@ pub async fn ficha(
         ),
         None => ("Al día".to_owned(), None, None),
     };
-    let episodios = (1..=anime.total)
+    let numero_paginas = anime.total.saturating_sub(1) / EPISODIOS_POR_PAGINA + 1;
+    let pagina_por_defecto = if estados.is_empty() {
+        numero_paginas
+    } else {
+        continuar_ep
+            .map(|ep| (ep - 1) / EPISODIOS_POR_PAGINA + 1)
+            .unwrap_or(numero_paginas)
+    };
+    let pagina_actual = datos
+        .p
+        .as_deref()
+        .and_then(|p| p.parse::<u32>().ok())
+        .filter(|&p| p >= 1 && p <= numero_paginas)
+        .unwrap_or(pagina_por_defecto);
+    let inicio = (pagina_actual - 1) * EPISODIOS_POR_PAGINA + 1;
+    let fin = pagina_actual
+        .saturating_mul(EPISODIOS_POR_PAGINA)
+        .min(anime.total);
+    let url_anime = destino(&titulo, None);
+    let paginas = if anime.total > EPISODIOS_POR_PAGINA {
+        (1..=numero_paginas)
+            .map(|numero| PaginaEp {
+                inicio: (numero - 1) * EPISODIOS_POR_PAGINA + 1,
+                fin: numero.saturating_mul(EPISODIOS_POR_PAGINA).min(anime.total),
+                actual: numero == pagina_actual,
+                url: format!("{url_anime}&p={numero}"),
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let episodios = (inicio..=fin)
         .rev()
         .map(|numero| {
             let estado = estados.get(&numero);
@@ -264,6 +312,10 @@ pub async fn ficha(
         continuar_url,
         continuar_ep,
         episodios,
+        total_episodios: anime.total,
+        url_anime,
+        paginas,
+        episodios_por_pagina: EPISODIOS_POR_PAGINA,
         hay_nuevos: !nuevos.is_empty(),
         aviso_actualizacion: fallo.is_some(),
     };
