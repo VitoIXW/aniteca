@@ -142,6 +142,39 @@ async fn buscar_sin_portadas() {
 }
 
 #[tokio::test]
+async fn buscar_rejilla() {
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("Naruto", 2, "tv").con_anime(
+        "Fate/Zero",
+        2,
+        "tv",
+    ));
+    let (app, pool, cookie, _) = app(fuente, true).await;
+    animes::actualizar_total(&pool, "Naruto", 220, Some("tv"))
+        .await
+        .unwrap();
+    let (_, html) = get(&app, "/buscar?q=naruto", &cookie).await;
+    assert!(html.contains("class=\"rejilla\""));
+    assert_eq!(html.matches("class=\"cartel\"").count(), 2);
+    assert!(html.contains("2 resultados para"));
+    assert!(html.contains("TV · 220 eps"));
+    assert_eq!(html.matches("class=\"cartel-sub\"").count(), 1);
+    assert!(html.contains("class=\"recuadro-titulo\""));
+    assert!(!html.contains("autofocus"));
+    let (_, vacia) = get(&app, "/buscar", &cookie).await;
+    assert!(vacia.contains("autofocus"));
+    assert!(!vacia.contains("class=\"rejilla\""));
+}
+
+#[tokio::test]
+async fn buscar_sin_resultados() {
+    let fuente = Arc::new(FuenteFalsa::new());
+    let (app, _, cookie, _) = app(fuente, false).await;
+    let (_, html) = get(&app, "/buscar?q=Nada", &cookie).await;
+    assert!(html.contains("class=\"vacio\""));
+    assert!(html.contains("No hay resultados para"));
+}
+
+#[tokio::test]
 async fn buscar_con_jkanime_fallando_muestra_resultados() {
     let fuente = Arc::new(FuenteFalsa::new().con_anime("Naruto", 2, "tv"));
     let (app, _, cookie, _) = app_con_jkanime_fallando(fuente).await;

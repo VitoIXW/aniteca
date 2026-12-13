@@ -99,8 +99,11 @@ interletraje mínimo -0.02em en el rótulo.
   día de emisión).
 - `.recuadro-titulo`: sustituto de portada (misma forma 2:3, `--superficie-2`,
   título en rótulo centrado). Nunca un `<img>` sin `src`.
-- `.rejilla`: rejilla de carteles, `repeat(auto-fill, minmax(104px, 1fr))`.
+- `.rejilla`: rejilla de carteles; 3 columnas hasta 480 px, después
+  `repeat(auto-fill, minmax(140px, 1fr))`.
 - `.chip` (filtros, páginas, géneros): pastilla; activa con fondo `--acento`.
+  `.chips` las agrupa y pasa a otra línea si no caben (el filtro activo
+  siempre visible).
 - `.boton` (secundario: `--superficie-2`), `.boton-principal` (blanco, texto
   negro), `.boton-icono` (icono + etiqueta debajo, 44 px de alto mínimo;
   activo en `--acento`).

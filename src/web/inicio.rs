@@ -22,13 +22,13 @@ struct Heroe {
     generos: Vec<String>,
 }
 
-struct Cartel {
-    titulo: String,
-    portada: Option<String>,
-    url: String,
-    subtitulo: Option<String>,
-    progreso: Option<u32>,
-    insignia: Option<String>,
+pub(super) struct Cartel {
+    pub titulo: String,
+    pub portada: Option<String>,
+    pub url: String,
+    pub subtitulo: Option<String>,
+    pub progreso: Option<u32>,
+    pub insignia: Option<String>,
 }
 
 struct Seccion {
@@ -44,11 +44,11 @@ struct PaginaInicio<'a> {
     secciones: Vec<Seccion>,
 }
 
-fn codificar(titulo: &str) -> String {
+pub(super) fn codificar(titulo: &str) -> String {
     utf8_percent_encode(titulo, NON_ALPHANUMERIC).to_string()
 }
 
-fn portada_segura(portada: Option<String>) -> Option<String> {
+pub(super) fn portada_segura(portada: Option<String>) -> Option<String> {
     portada.filter(|url| url.starts_with("https://"))
 }
 
@@ -202,7 +202,7 @@ pub async fn pagina_inicio(
     .into_response())
 }
 
-fn texto_nuevos(cantidad: u32) -> String {
+pub(super) fn texto_nuevos(cantidad: u32) -> String {
     if cantidad == 1 {
         "1 nuevo".to_owned()
     } else {

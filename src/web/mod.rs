@@ -4,6 +4,7 @@ pub mod auth;
 pub mod cuenta;
 pub mod error;
 pub mod inicio;
+pub mod lista;
 pub mod ver;
 
 use std::sync::Arc;
@@ -46,6 +47,7 @@ pub fn router(estado: Estado) -> Router {
     Router::new()
         .route("/salud", get(|| async { "ok" }))
         .route("/", get(inicio::pagina_inicio))
+        .route("/lista", get(lista::pagina_lista))
         .route(
             "/configuracion-inicial",
             get(configuracion_inicial).post(crear_admin),

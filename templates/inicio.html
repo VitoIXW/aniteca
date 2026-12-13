@@ -32,19 +32,7 @@
   <ul class="fila">
     {% for anime in seccion.carteles %}
     <li>
-      <a class="cartel" href="{{ anime.url }}">
-        <div class="cartel-imagen">
-          {% if let Some(portada) = anime.portada %}
-          <img src="{{ portada }}" alt="" data-titulo="{{ anime.titulo }}" loading="lazy" referrerpolicy="no-referrer">
-          {% else %}
-          <span class="recuadro-titulo">{{ anime.titulo }}</span>
-          {% endif %}
-          {% if let Some(insignia) = anime.insignia %}<span class="insignia">{{ insignia }}</span>{% endif %}
-          {% if let Some(porcentaje) = anime.progreso %}<span class="progreso"><span style="width: {{ porcentaje }}%"></span></span>{% endif %}
-        </div>
-        <span class="cartel-titulo">{{ anime.titulo }}</span>
-        {% if let Some(subtitulo) = anime.subtitulo %}<span class="cartel-sub">{{ subtitulo }}</span>{% endif %}
-      </a>
+      {% include "cartel.html" %}
     </li>
     {% endfor %}
   </ul>

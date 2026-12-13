@@ -195,8 +195,7 @@ input::placeholder { color: #8a8a98; }
 }
 a.chip:hover { background: var(--superficie-3); }
 .chip[aria-current="page"], .chip.activo { background: var(--acento); color: var(--sobre-acento); }
-.chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px 0; }
-.chips::-webkit-scrollbar { display: none; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 0; }
 
 .etiqueta {
   display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 4px;
@@ -376,7 +375,14 @@ video#reproductor { display: block; width: 100%; background: #000; border-radius
   .anillo { border-top-color: #ffffff30; background: color-mix(in srgb, var(--acento) 40%, transparent); }
 }
 
+/* ---------- Buscar y Mi lista ---------- */
+.buscador { display: flex; gap: 8px; max-width: 40rem; margin: 0 0 16px; }
+.buscador input { flex: 1; min-width: 0; }
+.buscador-nota { color: var(--texto-2); margin: 0 0 16px; }
+h1 + .chips { margin-bottom: 16px; }
+@media (max-width: 480px) { .rejilla { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
 /* ---------- Transición: clases de las páginas aún sin rediseñar (se quitan en las tareas 4-8) ---------- */
-input[type=hidden]{display:none}.desactivado{opacity:.7}.volver{display:inline-block;margin-bottom:1rem}.buscador-campos{display:flex;gap:.5rem;margin-top:.4rem}.buscador-campos input{width:100%;min-width:0}.resultados{list-style:none;padding:0;display:grid;gap:.6rem}.resultado{display:flex;gap:.9rem;align-items:center;padding:.5rem;border-radius:.7rem;background:var(--superficie);text-decoration:none;min-height:64px}.resultado img{width:48px;height:64px;object-fit:cover;border-radius:4px}.resultado span:nth-last-child(2){flex:1}.ficha-cabecera{display:flex;gap:1rem;align-items:flex-start}.portada{width:100px;max-height:150px;object-fit:cover;border-radius:var(--radio-cartel)}.ficha-cabecera h1{margin:.1rem 0}.estado-anime{color:var(--texto-2)}.acciones-seguimiento,.acciones-lote,.episodio-acciones{display:flex;flex-wrap:wrap;gap:.5rem}.sinopsis{line-height:1.6;max-width:65ch}.acciones-principales{display:grid;gap:1rem;margin:1.2rem 0}.ir-episodio label{display:block;margin-bottom:.3rem}.ir-episodio div{display:flex;gap:.5rem}.ir-episodio input{width:7rem}.acciones-lote{margin:1rem 0}.lista-episodios{list-style:none;padding:0;display:grid;gap:.6rem}.lista-episodios li{background:var(--superficie);border-radius:.7rem;padding:.8rem;scroll-margin-top:5rem}.episodio-resumen{display:flex;justify-content:space-between;gap:.8rem;margin-bottom:.7rem}.episodio-resumen span{color:var(--texto-2)}.episodio-acciones button,.episodio-acciones .boton{font-size:.92rem}.navegacion-episodios{display:flex;flex-wrap:wrap;gap:.7rem;margin:1.2rem 0}.navegacion-episodios .boton{min-height:48px}button.activo{background:var(--acento);color:var(--sobre-acento)}
+input[type=hidden]{display:none}.desactivado{opacity:.7}.volver{display:inline-block;margin-bottom:1rem}.ficha-cabecera{display:flex;gap:1rem;align-items:flex-start}.portada{width:100px;max-height:150px;object-fit:cover;border-radius:var(--radio-cartel)}.ficha-cabecera h1{margin:.1rem 0}.estado-anime{color:var(--texto-2)}.acciones-seguimiento,.acciones-lote,.episodio-acciones{display:flex;flex-wrap:wrap;gap:.5rem}.sinopsis{line-height:1.6;max-width:65ch}.acciones-principales{display:grid;gap:1rem;margin:1.2rem 0}.ir-episodio label{display:block;margin-bottom:.3rem}.ir-episodio div{display:flex;gap:.5rem}.ir-episodio input{width:7rem}.acciones-lote{margin:1rem 0}.lista-episodios{list-style:none;padding:0;display:grid;gap:.6rem}.lista-episodios li{background:var(--superficie);border-radius:.7rem;padding:.8rem;scroll-margin-top:5rem}.episodio-resumen{display:flex;justify-content:space-between;gap:.8rem;margin-bottom:.7rem}.episodio-resumen span{color:var(--texto-2)}.episodio-acciones button,.episodio-acciones .boton{font-size:.92rem}.navegacion-episodios{display:flex;flex-wrap:wrap;gap:.7rem;margin:1.2rem 0}.navegacion-episodios .boton{min-height:48px}button.activo{background:var(--acento);color:var(--sobre-acento)}
 .paginas-episodios{display:flex;flex-wrap:wrap;gap:.4rem;margin:1rem 0}.paginas-episodios a,.paginas-episodios .actual{display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:.3rem .8rem;border-radius:999px;background:var(--superficie-2);text-decoration:none;font-size:.85rem}.paginas-episodios .actual{background:var(--acento);color:var(--sobre-acento);font-weight:700}
 @media(min-width:700px){.portada{width:160px;max-height:240px}.acciones-principales{grid-template-columns:1fr auto;align-items:end}.lista-episodios li{display:flex;justify-content:space-between;align-items:center;gap:1rem}.episodio-resumen{min-width:12rem;margin:0}}

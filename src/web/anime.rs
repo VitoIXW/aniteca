@@ -13,6 +13,7 @@ use super::{
     Contexto, Estado,
     auth::{Sesion, comprobar_csrf},
     error::AppError,
+    inicio::Cartel,
     pagina,
 };
 use crate::{
@@ -49,12 +50,6 @@ pub struct Accion {
     retorno: Option<String>,
 }
 
-struct Resultado {
-    titulo: String,
-    url: String,
-    portada: Option<String>,
-}
-
 struct FilaEp {
     numero: u32,
     estado: String,
@@ -74,7 +69,7 @@ struct PaginaEp {
 struct PaginaBuscar<'a> {
     ctx: Contexto<'a>,
     consulta: &'a str,
-    resultados: Vec<Resultado>,
+    carteles: Vec<Cartel>,
 }
 
 #[derive(Template)]
@@ -160,6 +155,32 @@ fn reloj(segundos: f64) -> String {
     format!("{}:{:02}", total / 60, total % 60)
 }
 
+/// Subtítulo del cartel de búsqueda: tipo si se conoce y «· N eps» solo si el total está guardado.
+fn subtitulo_busqueda(tipo: Option<&str>, total: Option<u32>) -> Option<String> {
+    let tipo = tipo
+        .map(str::trim)
+        .filter(|tipo| !tipo.is_empty())
+        .map(|tipo| match tipo.to_lowercase().as_str() {
+            "tv" | "serie" => "TV".to_owned(),
+            "ova" => "OVA".to_owned(),
+            "ona" => "ONA".to_owned(),
+            "pelicula" | "película" | "movie" => "Película".to_owned(),
+            otro => {
+                let mut letras = otro.chars();
+                letras
+                    .next()
+                    .map(|primera| primera.to_uppercase().chain(letras).collect())
+                    .unwrap_or_default()
+            }
+        });
+    match (tipo, total) {
+        (Some(tipo), Some(total)) => Some(format!("{tipo} · {total} eps")),
+        (Some(tipo), None) => Some(tipo),
+        (None, Some(total)) => Some(format!("{total} eps")),
+        (None, None) => None,
+    }
+}
+
 pub async fn buscar(
     State(estado): State<Estado>,
     sesion: Sesion,
@@ -189,10 +210,16 @@ pub async fn buscar(
             .min(Duration::from_millis(500));
         estado.portadas.esperar(consulta, margen).await
     };
-    let mut resultados = Vec::with_capacity(titulos.len());
+    let mut carteles = Vec::with_capacity(titulos.len());
     for titulo in titulos {
-        let portada = animes::obtener(&estado.pool, &titulo)
-            .await?
+        let guardado = animes::obtener(&estado.pool, &titulo).await?;
+        let subtitulo = guardado.as_ref().and_then(|anime| {
+            subtitulo_busqueda(
+                anime.tipo.as_deref(),
+                (anime.total > 0).then_some(anime.total),
+            )
+        });
+        let portada = guardado
             .and_then(|anime| anime.portada)
             .filter(|url| url.starts_with("https://"))
             .or_else(|| {
@@ -208,16 +235,19 @@ pub async fn buscar(
                         .map(|(_, url, _)| url.clone())
                 })
             });
-        resultados.push(Resultado {
+        carteles.push(Cartel {
             url: destino(&titulo, None),
             titulo,
             portada,
+            subtitulo,
+            progreso: None,
+            insignia: None,
         });
     }
     Ok(pagina(PaginaBuscar {
         ctx: Contexto::sesion(&sesion).en("buscar"),
         consulta,
-        resultados,
+        carteles,
     })
     .into_response())
 }

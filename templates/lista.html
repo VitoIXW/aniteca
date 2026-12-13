@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block contenido %}
+<h1>Mi lista</h1>
+<nav class="chips" aria-label="Filtros">
+  {% for chip in chips %}<a class="chip" href="{{ chip.url }}"{% if chip.activo %} aria-current="page"{% endif %}>{{ chip.texto }}</a>{% endfor %}
+</nav>
+{% if carteles.is_empty() %}
+<div class="vacio">
+  <p>{{ vacio }}</p>
+  <a class="boton boton-principal" href="/buscar"><svg class="icono" aria-hidden="true"><use href="#i-buscar"/></svg>Buscar anime</a>
+</div>
+{% else %}
+<ul class="rejilla">
+  {% for anime in carteles %}
+  <li>
+    {% include "cartel.html" %}
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

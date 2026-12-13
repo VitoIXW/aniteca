@@ -1,20 +1,24 @@
 {% extends "base.html" %}
 {% block contenido %}
-<h1>Buscar anime</h1>
-<form action="/buscar" method="get" class="buscador">
-  <label for="consulta">Título</label>
-  <div class="buscador-campos"><input id="consulta" name="q" type="search" value="{{ consulta }}" placeholder="Busca un anime" autofocus><button type="submit">Buscar</button></div>
+<h1>Buscar</h1>
+<form action="/buscar" method="get" class="buscador" role="search">
+  <input id="consulta" name="q" type="search" value="{{ consulta }}" placeholder="Busca un anime" aria-label="Título del anime"{% if consulta.is_empty() %} autofocus{% endif %}>
+  <button type="submit" class="boton"><svg class="icono" aria-hidden="true"><use href="#i-buscar"/></svg>Buscar</button>
 </form>
-{% if !consulta.is_empty() %}
-<h2>Resultados</h2>
-{% if resultados.is_empty() %}<p>No se encontraron animes.</p>{% endif %}
-<ul class="resultados">
-{% for resultado in resultados %}
-<li><a href="{{ resultado.url }}" class="resultado">
-{% if let Some(portada) = resultado.portada %}<img src="{{ portada }}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.hidden=true">{% endif %}
-<span>{{ resultado.titulo }}</span><span aria-hidden="true">›</span>
-</a></li>
-{% endfor %}
+{% if consulta.is_empty() %}
+<p class="buscador-nota">Escribe el título de un anime para buscarlo.</p>
+{% else if carteles.is_empty() %}
+<div class="vacio">
+  <p>No hay resultados para "{{ consulta }}"</p>
+</div>
+{% else %}
+<p class="buscador-nota">{{ carteles.len() }} {% if carteles.len() == 1 %}resultado{% else %}resultados{% endif %} para "{{ consulta }}"</p>
+<ul class="rejilla">
+  {% for anime in carteles %}
+  <li>
+    {% include "cartel.html" %}
+  </li>
+  {% endfor %}
 </ul>
 {% endif %}
 {% endblock %}
