@@ -67,6 +67,7 @@ pub fn router(estado: Estado) -> Router {
         )
         .route("/anime/viendo", post(anime::viendo))
         .route("/anime/esperando", post(anime::esperando))
+        .route("/anime/luego", post(anime::luego))
         .route("/anime/visto", post(anime::visto))
         .route("/anime/hasta", post(anime::hasta))
         .route("/anime/todo", post(anime::todo))

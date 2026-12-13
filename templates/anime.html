@@ -1,35 +1,87 @@
 {% extends "base.html" %}
 {% block contenido %}
-<a href="/buscar" class="volver">‹ Buscar</a>
 {% if aviso_actualizacion %}<p class="aviso" role="status">No se pudo actualizar desde JKAnime; mostrando datos guardados</p>{% endif %}
-<header class="ficha-cabecera">
-{% if let Some(portada) = portada %}<img class="portada" src="{{ portada }}" alt="Portada de {{ titulo }}" referrerpolicy="no-referrer">{% endif %}
-<div><h1>{{ titulo }}</h1>{% if let Some(estado) = estado %}<p class="estado-anime">{{ estado }}</p>{% endif %}
-<div class="acciones-seguimiento">
-<form method="post" action="/anime/viendo"><input type="hidden" name="t" value="{{ titulo }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><input type="hidden" name="valor" value="{% if viendo %}0{% else %}1{% endif %}"><button type="submit" class="{% if viendo %}activo{% endif %}" aria-pressed="{{ viendo }}">{% if viendo %}Viendo ✓{% else %}★ Viendo{% endif %}</button></form>
-<form method="post" action="/anime/esperando"><input type="hidden" name="t" value="{{ titulo }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><input type="hidden" name="valor" value="{% if esperando %}0{% else %}1{% endif %}"><button type="submit" class="{% if esperando %}activo{% endif %}" aria-pressed="{{ esperando }}">{% if esperando %}Esperando ✓{% else %}⏰ Esperando{% endif %}</button></form>
-</div></div></header>
-{% if let Some(sinopsis) = sinopsis %}<section class="sinopsis"><h2>Sinopsis</h2><p>{{ sinopsis }}</p></section>{% endif %}
-<section class="episodios"><h2>Episodios</h2>
-<div class="acciones-principales">
-{% if let Some(continuar_url) = continuar_url %}<a class="boton boton-principal" href="{{ continuar_url }}" data-continuar-ep="{{ continuar_ep.unwrap() }}">▶ {{ continuar }}</a>{% else %}<span class="boton desactivado">{{ continuar }}</span>{% endif %}
-<form class="ir-episodio" data-max-ep="{{ total_episodios }}" data-page-size="{{ episodios_por_pagina }}" data-url-base="{{ url_anime }}"><label for="numero-episodio">Ir al episodio</label><div><input id="numero-episodio" type="number" min="1" max="{{ total_episodios }}" inputmode="numeric" required><button type="submit">Ir</button></div></form>
-</div>
-<div class="acciones-lote">
-<form method="post" action="/anime/todo"><input type="hidden" name="t" value="{{ titulo }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><button type="submit">Marcar todo como visto</button></form>
-<form method="post" action="/anime/desmarcar-todo"><input type="hidden" name="t" value="{{ titulo }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><button type="submit">Desmarcar todo</button></form>
-{% if hay_nuevos %}<form method="post" action="/anime/descartar-nuevos"><input type="hidden" name="t" value="{{ titulo }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><button type="submit">Descartar nuevos</button></form>{% endif %}
-</div>
-{% if !paginas.is_empty() %}<nav class="paginas-episodios" aria-label="Páginas de episodios">{% for pagina in paginas %}{% if pagina.actual %}<span class="actual" aria-current="page">{{ pagina.inicio }}–{{ pagina.fin }}</span>{% else %}<a href="{{ pagina.url }}">{{ pagina.inicio }}–{{ pagina.fin }}</a>{% endif %}{% endfor %}</nav>{% endif %}
-<ol class="lista-episodios" reversed>
-{% for ep in episodios %}
-<li id="ep-{{ ep.numero }}"><div class="episodio-resumen"><strong>Ep. {{ ep.numero }}</strong><span>{{ ep.estado }}</span></div><div class="episodio-acciones">
-<a class="boton" href="{{ ep.ver_url }}">▶ Reproducir</a>
-<form method="post" action="/anime/visto"><input type="hidden" name="t" value="{{ titulo }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><input type="hidden" name="ep" value="{{ ep.numero }}"><input type="hidden" name="visto" value="{% if ep.visto %}0{% else %}1{% endif %}"><button type="submit">{% if ep.visto %}Desmarcar visto{% else %}Marcar visto{% endif %}</button></form>
-<form method="post" action="/anime/hasta"><input type="hidden" name="t" value="{{ titulo }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><input type="hidden" name="ep" value="{{ ep.numero }}"><button type="submit">Marcar hasta aquí</button></form>
-</div></li>
-{% endfor %}
-</ol>
-{% if !paginas.is_empty() %}<nav class="paginas-episodios" aria-label="Páginas de episodios">{% for pagina in paginas %}{% if pagina.actual %}<span class="actual" aria-current="page">{{ pagina.inicio }}–{{ pagina.fin }}</span>{% else %}<a href="{{ pagina.url }}">{{ pagina.inicio }}–{{ pagina.fin }}</a>{% endif %}{% endfor %}</nav>{% endif %}
+<section class="heroe" aria-label="Ficha del anime">
+  <div class="heroe-fondo">
+    {% if let Some(portada) = portada %}<img src="{{ portada }}" alt="" referrerpolicy="no-referrer" fetchpriority="high">{% endif %}
+  </div>
+  <div class="heroe-texto">
+    <h1>{{ titulo }}</h1>
+    <div class="heroe-meta">
+      {% if let Some(estado) = estado %}<span class="etiqueta acento">{{ estado }}</span>{% endif %}
+      {% for genero in generos %}<span class="etiqueta">{{ genero }}</span>{% endfor %}
+      {% if let Some(estudio) = estudio %}<span class="etiqueta">{{ estudio }}</span>{% endif %}
+      {% if let Some(temporada) = temporada %}<span class="etiqueta">{{ temporada }}</span>{% endif %}
+      {% if total_episodios > 0 %}<span>{{ total_episodios }} episodios</span>{% endif %}
+    </div>
+    <div class="heroe-acciones">
+      {% if let Some(continuar_url) = continuar_url %}<a class="boton boton-principal" href="{{ continuar_url }}" data-continuar-ep="{{ continuar_ep.unwrap() }}"><svg class="icono" aria-hidden="true"><use href="#i-reproducir"/></svg>{% if empezar %}Empezar{% else %}Continuar EP {{ continuar_ep.unwrap() }}{% endif %}</a>{% else %}<span class="boton" aria-disabled="true">Al día</span>{% endif %}
+    </div>
+  </div>
 </section>
+<div class="ficha-acciones">
+  <form method="post" action="/anime/viendo"><input type="hidden" name="t" value="{{ titulo }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><input type="hidden" name="valor" value="{% if viendo %}0{% else %}1{% endif %}"><button type="submit" class="boton-icono" aria-pressed="{{ viendo }}"><svg class="icono" aria-hidden="true"><use href="#i-viendo"/></svg>Viendo</button></form>
+  <form method="post" action="/anime/esperando"><input type="hidden" name="t" value="{{ titulo }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><input type="hidden" name="valor" value="{% if esperando %}0{% else %}1{% endif %}"><button type="submit" class="boton-icono" aria-pressed="{{ esperando }}"><svg class="icono" aria-hidden="true"><use href="#i-esperando"/></svg>Esperando</button></form>
+  <form method="post" action="/anime/luego"><input type="hidden" name="t" value="{{ titulo }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><input type="hidden" name="valor" value="{% if luego %}0{% else %}1{% endif %}"><button type="submit" class="boton-icono" aria-pressed="{{ luego }}"><svg class="icono" aria-hidden="true"><use href="#i-luego"/></svg>Para ver luego</button></form>
+  <details class="menu-acciones">
+    <summary class="boton-icono" aria-label="Más acciones"><svg class="icono" aria-hidden="true"><use href="#i-mas"/></svg>Más</summary>
+    <div class="menu-panel">
+      <form method="post" action="/anime/todo"><input type="hidden" name="t" value="{{ titulo }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><button type="submit">Marcar todo visto</button></form>
+      <form method="post" action="/anime/desmarcar-todo"><input type="hidden" name="t" value="{{ titulo }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><button type="submit">Desmarcar todo</button></form>
+      {% if hay_nuevos %}<form method="post" action="/anime/descartar-nuevos"><input type="hidden" name="t" value="{{ titulo }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><button type="submit">Descartar nuevos</button></form>{% endif %}
+    </div>
+  </details>
+</div>
+{% if let Some(sinopsis) = sinopsis %}
+{% if sinopsis_larga %}
+<details class="sinopsis"><summary><span class="sinopsis-texto">{{ sinopsis }}</span><span class="sinopsis-mas">Más</span><span class="sinopsis-menos">Menos</span></summary></details>
+{% else %}
+<p class="sinopsis">{{ sinopsis }}</p>
+{% endif %}
+{% endif %}
+<section class="seccion">
+  <h2>Episodios</h2>
+  <form class="ir-episodio" data-max-ep="{{ total_episodios }}" data-page-size="{{ episodios_por_pagina }}" data-url-base="{{ url_anime }}"><label for="numero-episodio">Ir al episodio</label><div><input id="numero-episodio" type="number" min="1" max="{{ total_episodios }}" inputmode="numeric" required><button type="submit">Ir</button></div></form>
+  {% if !paginas.is_empty() %}<nav class="chips" aria-label="Páginas de episodios">{% for pagina in paginas %}{% if pagina.actual %}<span class="chip" aria-current="page">{{ pagina.inicio }}–{{ pagina.fin }}</span>{% else %}<a class="chip" href="{{ pagina.url }}">{{ pagina.inicio }}–{{ pagina.fin }}</a>{% endif %}{% endfor %}</nav>{% endif %}
+  <ol class="episodios" reversed>
+    {% for ep in episodios %}
+    <li class="episodio{% if ep.visto %} visto{% endif %}{% if ep.actual %} actual{% endif %}" id="ep-{{ ep.numero }}">
+      <a class="rotulo-ep" href="{{ ep.ver_url }}" aria-label="Ver episodio {{ ep.numero }}">{{ ep.numero }}</a>
+      <div class="episodio-info">
+        <a href="{{ ep.ver_url }}">Episodio {{ ep.numero }}</a>
+        {% if let Some(estado) = ep.estado %}<span class="episodio-estado">{{ estado }}</span>{% endif %}
+        {% if let Some(porcentaje) = ep.progreso %}<div class="progreso-linea"><span style="width: {{ porcentaje }}%"></span></div>{% endif %}
+      </div>
+      <details class="menu-acciones">
+        <summary aria-label="Acciones del episodio {{ ep.numero }}"><svg class="icono" aria-hidden="true"><use href="#i-mas"/></svg></summary>
+        <div class="menu-panel">
+          <form method="post" action="/anime/visto"><input type="hidden" name="t" value="{{ titulo }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><input type="hidden" name="ep" value="{{ ep.numero }}"><input type="hidden" name="visto" value="{% if ep.visto %}0{% else %}1{% endif %}"><button type="submit">{% if ep.visto %}Desmarcar visto{% else %}Marcar visto{% endif %}</button></form>
+          <form method="post" action="/anime/hasta"><input type="hidden" name="t" value="{{ titulo }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><input type="hidden" name="ep" value="{{ ep.numero }}"><button type="submit">Marcar hasta aquí</button></form>
+        </div>
+      </details>
+    </li>
+    {% endfor %}
+  </ol>
+  {% if !paginas.is_empty() %}<nav class="chips" aria-label="Páginas de episodios">{% for pagina in paginas %}{% if pagina.actual %}<span class="chip" aria-current="page">{{ pagina.inicio }}–{{ pagina.fin }}</span>{% else %}<a class="chip" href="{{ pagina.url }}">{{ pagina.inicio }}–{{ pagina.fin }}</a>{% endif %}{% endfor %}</nav>{% endif %}
+</section>
+{% if !relacionados.is_empty() %}
+<section class="seccion">
+  <h2>Temporadas y relacionados</h2>
+  <ul class="fila">
+    {% for anime in relacionados %}
+    <li>{% include "cartel.html" %}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if !recomendados.is_empty() %}
+<section class="seccion">
+  <h2>Te puede gustar</h2>
+  <ul class="fila">
+    {% for anime in recomendados %}
+    <li>{% include "cartel.html" %}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
 {% endblock %}

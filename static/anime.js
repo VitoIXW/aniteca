@@ -41,7 +41,11 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (form.checkValidity()) cargando.hidden = false;
   });
+  // Los menús «⋯» se cierran al pulsar fuera; sin JS siguen funcionando.
   document.addEventListener('click', event => {
+    document.querySelectorAll('.menu-acciones[open]').forEach(menu => {
+      if (!menu.contains(event.target)) menu.removeAttribute('open');
+    });
     const link = event.target.closest('a[href]');
     if (link && link.origin === location.origin && link.pathname !== location.pathname) cargando.hidden = false;
   });

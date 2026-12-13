@@ -13,17 +13,19 @@ use super::{
     Contexto, Estado,
     auth::{Sesion, comprobar_csrf},
     error::AppError,
-    inicio::Cartel,
+    inicio::{Cartel, porcentaje, portada_segura, reloj},
     pagina,
 };
 use crate::{
     comprobador::{comprobar_anime, comprobar_si_toca_resultado},
-    fuente::{Fuente, cache::Origen},
+    fuente::{Fuente, FuenteError, cache::Origen},
     metadatos,
     modelo::{animes, nuevos, progreso, seguimiento},
 };
 
 const EPISODIOS_POR_PAGINA: u32 = 100;
+/// Sinopsis de hasta esta longitud se muestra entera, sin «Más».
+const SINOPSIS_CORTA: usize = 220;
 
 #[derive(Deserialize)]
 pub struct Consulta {
@@ -52,8 +54,10 @@ pub struct Accion {
 
 struct FilaEp {
     numero: u32,
-    estado: String,
+    estado: Option<String>,
     visto: bool,
+    actual: bool,
+    progreso: Option<u32>,
     ver_url: String,
 }
 
@@ -80,11 +84,18 @@ struct PaginaAnime<'a> {
     estado: Option<String>,
     portada: Option<String>,
     sinopsis: Option<String>,
+    generos: Vec<String>,
+    estudio: Option<String>,
+    temporada: Option<String>,
+    sinopsis_larga: bool,
     viendo: bool,
     esperando: bool,
-    continuar: String,
+    luego: bool,
+    empezar: bool,
     continuar_url: Option<String>,
     continuar_ep: Option<u32>,
+    relacionados: Vec<Cartel>,
+    recomendados: Vec<Cartel>,
     episodios: Vec<FilaEp>,
     total_episodios: u32,
     url_anime: String,
@@ -116,6 +127,22 @@ fn destino(titulo: &str, episodio: Option<u32>) -> String {
     ruta
 }
 
+fn cartel_ficha(
+    titulo: String,
+    portada: Option<String>,
+    tipo: Option<&str>,
+    insignia: Option<String>,
+) -> Cartel {
+    Cartel {
+        url: destino(&titulo, None),
+        portada: portada_segura(portada),
+        subtitulo: subtitulo_busqueda(tipo, None),
+        titulo,
+        progreso: None,
+        insignia,
+    }
+}
+
 fn enlace_ver(titulo: &str, episodio: u32) -> String {
     format!("/ver?t={}&ep={episodio}", codificar(titulo))
 }
@@ -144,15 +171,6 @@ fn error_fuente(sesion: &Sesion) -> Response {
             mensaje: "No se pudo obtener el anime. Puede que JKAnime haya cambiado. Inténtalo más tarde.",
         }),
     ).into_response()
-}
-
-fn reloj(segundos: f64) -> String {
-    let total = if segundos.is_finite() && segundos > 0.0 {
-        segundos as u64
-    } else {
-        0
-    };
-    format!("{}:{:02}", total / 60, total % 60)
 }
 
 /// Subtítulo del cartel de búsqueda: tipo si se conoce y «· N eps» solo si el total está guardado.
@@ -278,8 +296,14 @@ pub async fn ficha(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Anime no disponible",
         ))?;
-    if fallo.is_some() && anime.comprobado.is_none() {
-        return Ok(error_fuente(&sesion));
+    if anime.comprobado.is_none()
+        && let Some(fallo) = &fallo
+    {
+        return Ok(if matches!(fallo, FuenteError::NoEncontrado(_)) {
+            Redirect::to(&format!("/buscar?q={}", codificar(&titulo))).into_response()
+        } else {
+            error_fuente(&sesion)
+        });
     }
     let marca = seguimiento::marca(&estado.pool, sesion.usuario.id, &titulo).await?;
     let estados = progreso::estados(&estado.pool, sesion.usuario.id, &titulo).await?;
@@ -291,16 +315,11 @@ pub async fn ficha(
         .unwrap_or_default();
     let continuar =
         progreso::continuar(&estado.pool, sesion.usuario.id, &titulo, anime.total).await?;
-    let (texto_continuar, continuar_url, continuar_ep) = match continuar {
-        Some(c) if c.episodio == 1 && c.segundo == 0.0 && estados.is_empty() => {
-            ("Empezar".to_owned(), Some(enlace_ver(&titulo, 1)), Some(1))
-        }
-        Some(c) => (
-            format!("Continuar: ep. {} · {}", c.episodio, reloj(c.segundo)),
-            Some(enlace_ver(&titulo, c.episodio)),
-            Some(c.episodio),
-        ),
-        None => ("Al día".to_owned(), None, None),
+    let empezar =
+        continuar.is_some_and(|c| c.episodio == 1 && c.segundo == 0.0) && estados.is_empty();
+    let (continuar_url, continuar_ep) = match continuar {
+        Some(c) => (Some(enlace_ver(&titulo, c.episodio)), Some(c.episodio)),
+        None => (None, None),
     };
     let numero_paginas = anime.total.saturating_sub(1) / EPISODIOS_POR_PAGINA + 1;
     let pagina_por_defecto = if estados.is_empty() {
@@ -338,34 +357,69 @@ pub async fn ficha(
         .map(|numero| {
             let estado = estados.get(&numero);
             let visto = estado.is_some_and(|estado| estado.visto);
+            let a_medias = estado.filter(|estado| !estado.visto && estado.segundo > 0.0);
             let etiqueta = if visto {
-                "✓ visto".to_owned()
-            } else if let Some(estado) = estado.filter(|estado| estado.segundo > 0.0) {
-                format!("◐ {} / {}", reloj(estado.segundo), reloj(estado.duracion))
+                Some("Visto".to_owned())
+            } else if let Some(estado) = a_medias {
+                Some(format!("Te quedaste en {}", reloj(estado.segundo)))
             } else if nuevos.contains(&numero) {
-                "· nuevo".to_owned()
+                Some("Nuevo".to_owned())
             } else {
-                "· pendiente".to_owned()
+                None
             };
             FilaEp {
                 numero,
                 estado: etiqueta,
                 visto,
+                actual: continuar_ep == Some(numero),
+                progreso: a_medias.and_then(|estado| porcentaje(estado.segundo, estado.duracion)),
                 ver_url: enlace_ver(&titulo, numero),
             }
         })
         .collect();
+    let relacionados = anime
+        .relacionados
+        .into_iter()
+        .filter(|rel| !rel.titulo.trim().is_empty() && rel.titulo != titulo)
+        .map(|rel| {
+            cartel_ficha(
+                rel.titulo,
+                rel.portada,
+                rel.tipo.as_deref(),
+                Some(rel.relacion).filter(|relacion| !relacion.trim().is_empty()),
+            )
+        })
+        .collect();
+    let recomendados = anime
+        .recomendados
+        .into_iter()
+        .filter(|rec| !rec.titulo.trim().is_empty() && rec.titulo != titulo)
+        .map(|rec| cartel_ficha(rec.titulo, rec.portada, rec.tipo.as_deref(), None))
+        .collect();
+    let sinopsis = anime
+        .sinopsis
+        .map(|texto| texto.trim().to_owned())
+        .filter(|texto| !texto.is_empty());
     let pagina = PaginaAnime {
         ctx: Contexto::sesion(&sesion),
         titulo: &titulo,
         estado: anime.estado,
-        portada: anime.portada.filter(|url| url.starts_with("https://")),
-        sinopsis: anime.sinopsis,
+        portada: portada_segura(anime.portada),
+        sinopsis_larga: sinopsis
+            .as_ref()
+            .is_some_and(|texto| texto.chars().count() > SINOPSIS_CORTA),
+        sinopsis,
+        generos: anime.generos.into_iter().take(4).collect(),
+        estudio: anime.estudio,
+        temporada: anime.temporada,
         viendo: marca.viendo,
         esperando: marca.esperando,
-        continuar: texto_continuar,
+        luego: marca.luego,
+        empezar,
         continuar_url,
         continuar_ep,
+        relacionados,
+        recomendados,
         episodios,
         total_episodios: anime.total,
         url_anime,
@@ -486,6 +540,18 @@ pub async fn esperando(
         }
     }
     seguimiento::marcar_esperando(&estado.pool, sesion.usuario.id, &datos.t, activo).await?;
+    Ok(Redirect::to(&destino(&datos.t, None)).into_response())
+}
+
+pub async fn luego(
+    State(estado): State<Estado>,
+    sesion: Sesion,
+    Form(datos): Form<Accion>,
+) -> Result<Response, AppError> {
+    validar_accion(&sesion, &datos)?;
+    let activo = bandera(datos.valor)?;
+    animes::asegurar(&estado.pool, &datos.t).await?;
+    seguimiento::marcar_luego(&estado.pool, sesion.usuario.id, &datos.t, activo).await?;
     Ok(Redirect::to(&destino(&datos.t, None)).into_response())
 }
 

@@ -403,6 +403,30 @@ async fn primer_progreso_quita_luego() {
 }
 
 #[tokio::test]
+async fn marcar_visto_quita_luego() {
+    let pool = db::en_memoria().await;
+    let (ana, _) = usuarios(&pool).await;
+    for accion in ["marcar", "hasta", "todo"] {
+        seguimiento::marcar_luego(&pool, ana, "Serie", true)
+            .await
+            .unwrap();
+        match accion {
+            "marcar" => progreso::marcar(&pool, ana, "Serie", 2, true)
+                .await
+                .unwrap(),
+            "hasta" => progreso::marcar_hasta(&pool, ana, "Serie", 2)
+                .await
+                .unwrap(),
+            _ => progreso::marcar_todo(&pool, ana, "Serie", 3).await.unwrap(),
+        }
+        assert!(
+            !seguimiento::marca(&pool, ana, "Serie").await.unwrap().luego,
+            "{accion}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn comprobador_ignora_luego() {
     let pool = db::en_memoria().await;
     let (ana, _) = usuarios(&pool).await;

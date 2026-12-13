@@ -331,7 +331,18 @@ async fn seguimiento_cambia_y_se_refleja() {
         let marca = seguimiento::marca(&pool, id, "Naruto").await.unwrap();
         assert_eq!((marca.viendo, marca.esperando), (viendo, esperando));
         let (_, html) = get(&app, "/anime?t=Naruto", &cookie).await;
-        assert!(html.contains(if viendo { "Viendo ✓" } else { "★ Viendo" }));
+        assert!(formulario(&html, "/anime/viendo").contains(if viendo {
+            "aria-pressed=\"true\""
+        } else {
+            "aria-pressed=\"false\""
+        }));
+        assert!(
+            formulario(&html, "/anime/esperando").contains(if esperando {
+                "aria-pressed=\"true\""
+            } else {
+                "aria-pressed=\"false\""
+            })
+        );
     }
 }
 
@@ -360,7 +371,8 @@ async fn ficha_larga_muestra_la_pagina_de_continuacion() {
         .unwrap();
     let (status, html) = get(&app, "/anime?t=One%20Piece", &cookie).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(html.contains("Continuar: ep. 1050 · 15:02"));
+    assert!(html.contains("Continuar EP 1050"));
+    assert!(html.contains("Te quedaste en 15:02"));
     assert!(html.contains("id=\"ep-1050\""));
     assert!(html.contains("id=\"ep-1001\""));
     assert!(!html.contains("id=\"ep-1155\""));
@@ -397,7 +409,10 @@ async fn ficha_sin_progreso_abre_ultima_pagina_y_muestra_rangos() {
     assert!(html.contains("href=\"/anime?t=Serie&#38;p=1\">1–100</a>"));
     assert!(html.contains("href=\"/anime?t=Serie&#38;p=2\">101–200</a>"));
     assert!(html.contains("aria-current=\"page\">201–250"));
-    assert_eq!(html.matches("class=\"paginas-episodios\"").count(), 2);
+    assert_eq!(
+        html.matches("aria-label=\"Páginas de episodios\"").count(),
+        2
+    );
     assert!(html.contains("data-max-ep=\"250\""));
     assert!(html.contains("data-page-size=\"100\""));
     assert!(html.contains("data-url-base=\"/anime?t=Serie\""));
@@ -439,7 +454,7 @@ async fn ficha_corta_no_muestra_navegacion() {
     let fuente = Arc::new(FuenteFalsa::new().con_anime("Serie", 50, "tv"));
     let (app, _, cookie, _) = app(fuente, false).await;
     let (_, html) = get(&app, "/anime?t=Serie", &cookie).await;
-    assert!(!html.contains("paginas-episodios"));
+    assert!(!html.contains("Páginas de episodios"));
     assert!(html.contains("id=\"ep-1\""));
     assert!(html.contains("id=\"ep-50\""));
 }
@@ -595,7 +610,7 @@ async fn acciones_de_episodios_y_nuevos_redirigen_y_actualizan_datos() {
         .await
         .unwrap();
     let (_, html) = get(&app, "/anime?t=Naruto", &cookie).await;
-    assert!(html.contains("· nuevo"));
+    assert!(html.contains("Nuevo"));
     post(&app, "/anime/descartar-nuevos", &cookie, &cuerpo("")).await;
     assert!(
         aniteca::modelo::nuevos::de_usuario(&pool, id)
@@ -603,4 +618,246 @@ async fn acciones_de_episodios_y_nuevos_redirigen_y_actualizan_datos() {
             .unwrap()
             .is_empty()
     );
+}
+
+const PORTADA_FICHA: &str = "https://aniteca.example/naruto.jpg";
+
+fn metadatos_completos() -> animes::Metadatos {
+    animes::Metadatos {
+        estado: Some("Finalizado".into()),
+        portada: Some(PORTADA_FICHA.into()),
+        sinopsis: Some("Un ninja joven sueña con ser Hokage.".into()),
+        generos: ["Shounen", "Acción", "Aventura", "Comedia", "Drama"]
+            .map(String::from)
+            .to_vec(),
+        estudio: Some("Pierrot".into()),
+        temporada: Some("Otoño 2002".into()),
+        relacionados: vec![
+            animes::Relacionado {
+                titulo: "Naruto Shippuden".into(),
+                tipo: Some("TV".into()),
+                relacion: "Secuela".into(),
+                portada: Some("https://aniteca.example/shippuden.jpg".into()),
+            },
+            animes::Relacionado {
+                titulo: "Naruto Especial".into(),
+                tipo: None,
+                relacion: "Precuela".into(),
+                portada: None,
+            },
+        ],
+        recomendados: vec![animes::Recomendado {
+            titulo: "Bleach".into(),
+            tipo: None,
+            portada: Some("https://aniteca.example/bleach.jpg".into()),
+        }],
+    }
+}
+
+fn formulario<'a>(html: &'a str, accion: &str) -> &'a str {
+    let desde = html
+        .find(&format!("action=\"{accion}\""))
+        .unwrap_or_else(|| panic!("falta el formulario {accion}"));
+    html[desde..].split("</form>").next().unwrap()
+}
+
+#[tokio::test]
+async fn ficha_muestra_generos_y_relacionados() {
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("Naruto", 2, "tv"));
+    let (app, pool, cookie, _) = app(fuente, false).await;
+    animes::guardar_metadatos(&pool, "Naruto", metadatos_completos())
+        .await
+        .unwrap();
+    let (status, html) = get(&app, "/anime?t=Naruto", &cookie).await;
+    assert_eq!(status, StatusCode::OK);
+    for texto in [
+        "Shounen",
+        "Pierrot",
+        "Otoño 2002",
+        "Secuela",
+        "Precuela",
+        "Naruto Shippuden",
+        "Temporadas y relacionados",
+        "Te puede gustar",
+        "Bleach",
+        "/anime?t=Naruto%20Shippuden",
+        "/anime?t=Bleach",
+        PORTADA_FICHA,
+    ] {
+        assert!(html.contains(texto), "{texto}");
+    }
+    assert!(html.contains("Aventura"));
+    assert!(!html.contains("Drama"), "máximo cuatro géneros");
+    assert!(html.contains("class=\"recuadro-titulo\">Naruto Especial"));
+}
+
+#[tokio::test]
+async fn ficha_sin_metadatos_no_muestra_secciones() {
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("Naruto", 2, "tv"));
+    let (app, _, cookie, _) = app(fuente, false).await;
+    let (status, html) = get(&app, "/anime?t=Naruto", &cookie).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("<h1>Naruto</h1>"));
+    assert!(html.contains("class=\"heroe\""));
+    assert!(!html.contains("Temporadas y relacionados"));
+    assert!(!html.contains("Te puede gustar"));
+    assert!(!html.contains("<img"));
+}
+
+#[tokio::test]
+async fn marcar_luego_y_luego_viendo() {
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("Naruto", 2, "tv"));
+    let (app, pool, cookie, id) = app(fuente, false).await;
+    let (_, html) = get(&app, "/anime?t=Naruto", &cookie).await;
+    assert!(formulario(&html, "/anime/luego").contains("aria-pressed=\"false\""));
+    let token = csrf(&html);
+    let respuesta = post(
+        &app,
+        "/anime/luego",
+        &cookie,
+        &format!("t=Naruto&valor=1&csrf={token}"),
+    )
+    .await;
+    assert_eq!(respuesta.status(), StatusCode::SEE_OTHER);
+    assert_eq!(respuesta.headers()[header::LOCATION], "/anime?t=Naruto");
+    assert!(seguimiento::marca(&pool, id, "Naruto").await.unwrap().luego);
+    let (_, html) = get(&app, "/anime?t=Naruto", &cookie).await;
+    assert!(formulario(&html, "/anime/luego").contains("aria-pressed=\"true\""));
+    assert!(formulario(&html, "/anime/luego").contains("name=\"valor\" value=\"0\""));
+    post(
+        &app,
+        "/anime/viendo",
+        &cookie,
+        &format!("t=Naruto&valor=1&csrf={token}"),
+    )
+    .await;
+    let (_, html) = get(&app, "/anime?t=Naruto", &cookie).await;
+    assert!(formulario(&html, "/anime/luego").contains("aria-pressed=\"false\""));
+    assert!(formulario(&html, "/anime/viendo").contains("aria-pressed=\"true\""));
+    let marca = seguimiento::marca(&pool, id, "Naruto").await.unwrap();
+    assert!(marca.viendo && !marca.luego);
+    post(
+        &app,
+        "/anime/luego",
+        &cookie,
+        &format!("t=Naruto&valor=0&csrf={token}"),
+    )
+    .await;
+    assert!(!seguimiento::marca(&pool, id, "Naruto").await.unwrap().luego);
+    assert_eq!(
+        post(&app, "/anime/luego", &cookie, "t=Naruto&valor=1")
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        post(
+            &app,
+            "/anime/luego",
+            &cookie,
+            &format!("t=Naruto&valor=7&csrf={token}")
+        )
+        .await
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
+}
+
+#[tokio::test]
+async fn menu_acciones_sin_js() {
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("Naruto", 2, "tv"));
+    let (app, _, cookie, _) = app(fuente, false).await;
+    let (_, html) = get(&app, "/anime?t=Naruto", &cookie).await;
+    for ep in [1, 2] {
+        let fila = html
+            .split(&format!("id=\"ep-{ep}\">"))
+            .nth(1)
+            .unwrap()
+            .split("</li>")
+            .next()
+            .unwrap();
+        assert!(fila.contains("<details class=\"menu-acciones\">"), "{ep}");
+        assert!(fila.contains(&format!("aria-label=\"Acciones del episodio {ep}\"")));
+        assert!(fila.contains(&format!("aria-label=\"Ver episodio {ep}\"")));
+        assert!(fila.contains("action=\"/anime/visto\""));
+        assert!(fila.contains("action=\"/anime/hasta\""));
+        assert!(fila.contains("Marcar visto"));
+        assert!(!fila.contains("onclick"));
+    }
+    let menu = html.split("menu-acciones").nth(1).unwrap();
+    assert!(menu.contains("Marcar todo visto"));
+    assert!(menu.contains("Desmarcar todo"));
+    assert!(!html.contains("Descartar nuevos"));
+}
+
+#[tokio::test]
+async fn ficha_no_encontrada_redirige_a_buscar() {
+    let fuente = Arc::new(FuenteFalsa::new());
+    let (app, _, cookie, _) = app(fuente, false).await;
+    let respuesta = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/anime?t=Tom%20%26%20%22Jerry%22%20%3C1%2F2%3E")
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(respuesta.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        respuesta.headers()[header::LOCATION],
+        "/buscar?q=Tom%20%26%20%22Jerry%22%20%3C1%2F2%3E"
+    );
+}
+
+#[tokio::test]
+async fn ficha_con_titulo_raro_escapa_y_codifica() {
+    let titulo = "Tom & \"Jerry\" <1/2>";
+    let fuente = Arc::new(FuenteFalsa::new().con_anime(titulo, 2, "tv"));
+    let (app, pool, cookie, _) = app(fuente, false).await;
+    let mut datos = metadatos_completos();
+    datos.relacionados[0].titulo = titulo.into();
+    animes::guardar_metadatos(&pool, titulo, datos)
+        .await
+        .unwrap();
+    let ruta = "/anime?t=Tom%20%26%20%22Jerry%22%20%3C1%2F2%3E";
+    let (status, html) = get(&app, ruta, &cookie).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!html.contains("<1/2>"));
+    assert!(!html.contains("Tom & \"Jerry\""));
+    assert!(html.contains("Tom &#38; &#34;Jerry&#34; &#60;1/2&#62;"));
+    assert!(html.contains("/ver?t=Tom%20%26%20%22Jerry%22%20%3C1%2F2%3E&#38;ep=2"));
+    assert!(html.contains("data-url-base=\"/anime?t=Tom%20%26%20%22Jerry%22%20%3C1%2F2%3E\""));
+    assert!(!html.contains(" onclick=") && !html.contains(" onerror="));
+}
+
+#[tokio::test]
+async fn ficha_marca_visto_actual_y_progreso() {
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("Naruto", 3, "tv"));
+    let (app, pool, cookie, id) = app(fuente, false).await;
+    animes::asegurar(&pool, "Naruto").await.unwrap();
+    progreso::marcar(&pool, id, "Naruto", 1, true)
+        .await
+        .unwrap();
+    progreso::guardar(&pool, id, "Naruto", 2, 30.0, 120.0)
+        .await
+        .unwrap();
+    let (_, html) = get(&app, "/anime?t=Naruto", &cookie).await;
+    assert!(html.contains("Continuar EP 2"));
+    assert!(html.contains("Te quedaste en 0:30"));
+    assert!(html.contains("width: 25%"));
+    assert!(html.contains("class=\"episodio visto\" id=\"ep-1\""));
+    assert!(html.contains("class=\"episodio actual\" id=\"ep-2\""));
+    assert!(html.contains("Visto"));
+}
+
+#[tokio::test]
+async fn ficha_sin_progreso_ofrece_empezar() {
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("Naruto", 3, "tv"));
+    let (app, _, cookie, _) = app(fuente, false).await;
+    let (_, html) = get(&app, "/anime?t=Naruto", &cookie).await;
+    assert!(html.contains("Empezar"));
+    assert!(html.contains("/ver?t=Naruto&#38;ep=1"));
 }

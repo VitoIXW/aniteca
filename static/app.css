@@ -171,8 +171,9 @@ button:disabled, .boton[aria-disabled="true"] { opacity: .5; cursor: not-allowed
 }
 .boton-icono:hover, button.boton-icono:hover { background: var(--superficie); color: var(--texto); }
 .boton-icono .icono { width: 24px; height: 24px; }
-.boton-icono[aria-pressed="true"] { color: var(--acento); }
-.boton-icono[aria-pressed="true"] .icono { fill: currentColor; }
+/* Activo: el icono va relleno en acento; el texto pequeño se queda en --texto (el acento solo no llega a 4.5:1). */
+.boton-icono[aria-pressed="true"] { color: var(--texto); }
+.boton-icono[aria-pressed="true"] .icono { color: var(--acento); fill: currentColor; }
 
 form { margin: 0; }
 label { display: grid; gap: 6px; font-weight: 600; font-size: .875rem; color: var(--texto-2); }
@@ -385,7 +386,27 @@ video#reproductor { display: block; width: 100%; background: #000; border-radius
 h1 + .chips { margin-bottom: 16px; }
 @media (max-width: 480px) { .rejilla { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 
-/* ---------- Transición: clases de las páginas aún sin rediseñar (se quitan en las tareas 4-8) ---------- */
-input[type=hidden]{display:none}.desactivado{opacity:.7}.volver{display:inline-block;margin-bottom:1rem}.ficha-cabecera{display:flex;gap:1rem;align-items:flex-start}.portada{width:100px;max-height:150px;object-fit:cover;border-radius:var(--radio-cartel)}.ficha-cabecera h1{margin:.1rem 0}.estado-anime{color:var(--texto-2)}.acciones-seguimiento,.acciones-lote,.episodio-acciones{display:flex;flex-wrap:wrap;gap:.5rem}.sinopsis{line-height:1.6;max-width:65ch}.acciones-principales{display:grid;gap:1rem;margin:1.2rem 0}.ir-episodio label{display:block;margin-bottom:.3rem}.ir-episodio div{display:flex;gap:.5rem}.ir-episodio input{width:7rem}.acciones-lote{margin:1rem 0}.lista-episodios{list-style:none;padding:0;display:grid;gap:.6rem}.lista-episodios li{background:var(--superficie);border-radius:.7rem;padding:.8rem;scroll-margin-top:5rem}.episodio-resumen{display:flex;justify-content:space-between;gap:.8rem;margin-bottom:.7rem}.episodio-resumen span{color:var(--texto-2)}.episodio-acciones button,.episodio-acciones .boton{font-size:.92rem}.navegacion-episodios{display:flex;flex-wrap:wrap;gap:.7rem;margin:1.2rem 0}.navegacion-episodios .boton{min-height:48px}button.activo{background:var(--acento);color:var(--sobre-acento)}
-.paginas-episodios{display:flex;flex-wrap:wrap;gap:.4rem;margin:1rem 0}.paginas-episodios a,.paginas-episodios .actual{display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:.3rem .8rem;border-radius:999px;background:var(--superficie-2);text-decoration:none;font-size:.85rem}.paginas-episodios .actual{background:var(--acento);color:var(--sobre-acento);font-weight:700}
-@media(min-width:700px){.portada{width:160px;max-height:240px}.acciones-principales{grid-template-columns:1fr auto;align-items:end}.lista-episodios li{display:flex;justify-content:space-between;align-items:center;gap:1rem}.episodio-resumen{min-width:12rem;margin:0}}
+/* ---------- Ficha del anime ---------- */
+
+.ficha-acciones { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 8px; margin: 0 0 16px; }
+.menu-acciones > summary.boton-icono {
+  width: auto; height: auto; min-width: 64px; min-height: 44px; padding: 8px 6px;
+  flex-direction: column; gap: 4px; font-size: .75rem; font-weight: 600;
+}
+.sinopsis { max-width: 65ch; margin: 0 0 24px; color: var(--texto-2); line-height: 1.6; }
+details.sinopsis > summary { list-style: none; cursor: pointer; }
+details.sinopsis > summary::-webkit-details-marker { display: none; }
+.sinopsis-texto { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+details.sinopsis[open] .sinopsis-texto { display: block; }
+.sinopsis-mas, .sinopsis-menos { display: inline-block; margin-top: 4px; color: var(--texto); font-weight: 600; text-decoration: underline; text-underline-offset: .2em; }
+.sinopsis-menos, details.sinopsis[open] .sinopsis-mas { display: none; }
+details.sinopsis[open] .sinopsis-menos { display: inline-block; }
+.ir-episodio { max-width: 16rem; margin: 0 0 12px; }
+.ir-episodio > div { display: flex; gap: 8px; }
+.ir-episodio input { flex: 1; }
+.seccion > .chips { margin: 8px 0 12px; }
+
+/* ---------- Transición: reglas aún usadas por ver.html (se quitan en la tarea 8) ---------- */
+.volver { display: inline-block; margin-bottom: 1rem; }
+.navegacion-episodios { display: flex; flex-wrap: wrap; gap: .7rem; margin: 1.2rem 0; }
+.navegacion-episodios .boton { min-height: 48px; }

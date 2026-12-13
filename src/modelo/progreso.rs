@@ -35,6 +35,15 @@ pub async fn guardar(
     Ok(())
 }
 
+async fn quitar_luego(pool: &SqlitePool, usuario_id: i64, titulo: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM para_ver_luego WHERE usuario_id = ? AND titulo = ?")
+        .bind(usuario_id)
+        .bind(titulo)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
 async fn quitar_nuevo(
     pool: &SqlitePool,
     usuario_id: i64,
@@ -63,6 +72,7 @@ pub async fn marcar(
         .bind(usuario_id).bind(titulo).bind(i64::from(episodio)).bind(visto).bind(usuario_id).execute(pool).await?;
     if visto {
         quitar_nuevo(pool, usuario_id, titulo, episodio).await?;
+        quitar_luego(pool, usuario_id, titulo).await?;
     }
     Ok(())
 }
@@ -80,6 +90,7 @@ async fn marcar_rango(
         .bind(i64::from(ultimo)).bind(usuario_id).bind(usuario_id).bind(titulo).execute(pool).await?;
     sqlx::query("DELETE FROM episodios_nuevos WHERE usuario_id = ? AND titulo = ? AND episodio BETWEEN 1 AND ?")
         .bind(usuario_id).bind(titulo).bind(i64::from(ultimo)).execute(pool).await?;
+    quitar_luego(pool, usuario_id, titulo).await?;
     Ok(())
 }
 

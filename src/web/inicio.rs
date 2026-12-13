@@ -52,7 +52,7 @@ pub(super) fn portada_segura(portada: Option<String>) -> Option<String> {
     portada.filter(|url| url.starts_with("https://"))
 }
 
-fn reloj(segundos: f64) -> String {
+pub(super) fn reloj(segundos: f64) -> String {
     let total = if segundos.is_finite() && segundos > 0.0 {
         segundos as u64
     } else {
@@ -65,7 +65,7 @@ fn reloj(segundos: f64) -> String {
     }
 }
 
-fn porcentaje(segundo: f64, duracion: f64) -> Option<u32> {
+pub(super) fn porcentaje(segundo: f64, duracion: f64) -> Option<u32> {
     (duracion.is_finite() && duracion > 0.0 && segundo.is_finite())
         .then(|| (segundo / duracion * 100.0).round().clamp(0.0, 100.0) as u32)
 }
