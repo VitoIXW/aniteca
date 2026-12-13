@@ -14,6 +14,7 @@ use super::{
     Contexto, Estado, anime,
     auth::{Sesion, comprobar_csrf},
     error::AppError,
+    inicio::portada_segura,
     pagina,
 };
 use crate::{
@@ -51,6 +52,14 @@ struct PaginaVer<'a> {
     ficha_url: String,
     anterior_url: Option<String>,
     siguiente_url: Option<String>,
+    portada: Option<String>,
+    cercanos: Vec<Cercano>,
+}
+
+struct Cercano {
+    numero: u32,
+    url: String,
+    actual: bool,
 }
 
 #[derive(Template)]
@@ -80,6 +89,17 @@ fn enlace(titulo: &str, episodio: u32) -> String {
         "/ver?t={}&ep={episodio}",
         utf8_percent_encode(titulo, NON_ALPHANUMERIC)
     )
+}
+
+/// Episodios cercanos al actual (N-2..=N+3) dentro de 1..=total.
+fn cercanos(titulo: &str, episodio: u32, total: u32) -> Vec<Cercano> {
+    (episodio.saturating_sub(2).max(1)..=(episodio + 3).min(total))
+        .map(|numero| Cercano {
+            numero,
+            url: enlace(titulo, numero),
+            actual: numero == episodio,
+        })
+        .collect()
 }
 
 async fn total(estado: &Estado, titulo: &str) -> Result<u32, AppError> {
@@ -141,6 +161,11 @@ pub async fn pagina_ver(
         .get(&episodio)
         .filter(|estado| !estado.visto)
         .map_or(0.0, |estado| estado.segundo);
+    let portada = animes::obtener(&estado.pool, &datos.t)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|anime| portada_segura(anime.portada));
     pagina(PaginaVer {
         ctx: Contexto::sesion(&sesion),
         titulo: &datos.t,
@@ -153,6 +178,8 @@ pub async fn pagina_ver(
         ),
         anterior_url: (episodio > 1).then(|| enlace(&datos.t, episodio - 1)),
         siguiente_url: (episodio < total).then(|| enlace(&datos.t, episodio + 1)),
+        portada,
+        cercanos: cercanos(&datos.t, episodio, total),
     })
     .into_response()
 }

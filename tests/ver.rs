@@ -281,3 +281,99 @@ async fn estaticos_del_reproductor_tienen_tipo_correcto() {
         assert!(recibido.starts_with(tipo), "{ruta}: {recibido}");
     }
 }
+
+fn plano(html: &str) -> String {
+    html.replace("&#38;", "&").replace("&amp;", "&")
+}
+
+#[tokio::test]
+async fn ver_tiene_capa_de_carga() {
+    let (app, _, cookie, _, _) = app(Arc::new(FuenteFalsa::new())).await;
+    let (_, _, html) = pedir(&app, "GET", "/ver?t=Naruto&ep=5", Some(&cookie), "", None).await;
+    assert!(html.contains("class=\"cargando-video\""));
+    assert!(html.contains("Cargando episodio 5"));
+    assert!(html.contains("id=\"velocidad\""));
+    assert!(!html.contains("poster="));
+}
+
+#[tokio::test]
+async fn ver_usa_la_portada_si_hay() {
+    let (app, pool, cookie, _, _) = app(Arc::new(FuenteFalsa::new())).await;
+    sqlx::query(
+        "UPDATE animes SET portada = 'https://aniteca.example/p.jpg' WHERE titulo = 'Naruto'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (_, _, html) = pedir(&app, "GET", "/ver?t=Naruto&ep=5", Some(&cookie), "", None).await;
+    assert!(html.contains("poster=\"https://aniteca.example/p.jpg\""));
+    assert!(html.contains("cargando-fondo"));
+}
+
+#[tokio::test]
+async fn ver_siguiente_automatico() {
+    let (app, _, cookie, _, _) = app(Arc::new(FuenteFalsa::new())).await;
+    let (_, _, html) = pedir(&app, "GET", "/ver?t=Naruto&ep=3", Some(&cookie), "", None).await;
+    assert!(plano(&html).contains("data-siguiente=\"/ver?t=Naruto&ep=4\""));
+    assert!(html.contains("class=\"siguiente\""));
+    assert!(html.contains("<small>EP</small> 4"));
+}
+
+#[tokio::test]
+async fn ver_titulo_raro_escapado_y_codificado() {
+    let (app, pool, cookie, _, _) = app(Arc::new(FuenteFalsa::new())).await;
+    animes::actualizar_total(&pool, "A&B \"x\"", 12, Some("tv"))
+        .await
+        .unwrap();
+    let (_, _, html) = pedir(
+        &app,
+        "GET",
+        "/ver?t=A%26B%20%22x%22&ep=3",
+        Some(&cookie),
+        "",
+        None,
+    )
+    .await;
+    assert!(
+        html.contains("data-titulo=\"A&amp;B &quot;x&quot;\"")
+            || html.contains("data-titulo=\"A&#38;B &#34;x&#34;\"")
+    );
+    assert!(html.contains("ep=4"));
+    assert!(!plano(&html).contains("t=A&B"));
+}
+
+#[tokio::test]
+async fn ver_ultimo_episodio_sin_siguiente() {
+    let (app, pool, cookie, _, _) = app(Arc::new(FuenteFalsa::new())).await;
+    animes::actualizar_total(&pool, "Corto", 12, Some("tv"))
+        .await
+        .unwrap();
+    animes::actualizar_total(&pool, "Unico", 1, Some("pelicula"))
+        .await
+        .unwrap();
+    let (_, _, html) = pedir(&app, "GET", "/ver?t=Corto&ep=12", Some(&cookie), "", None).await;
+    assert!(!html.contains("data-siguiente"));
+    assert!(!html.contains("class=\"siguiente\""));
+    assert!(html.contains("ep=11"));
+    let (_, _, html) = pedir(&app, "GET", "/ver?t=Unico&ep=1", Some(&cookie), "", None).await;
+    assert!(!html.contains("data-siguiente"));
+    assert!(!html.contains("Anterior"));
+    assert!(!html.contains("Siguiente"));
+}
+
+#[tokio::test]
+async fn ver_lista_cercanos() {
+    let (app, pool, cookie, _, _) = app(Arc::new(FuenteFalsa::new())).await;
+    animes::actualizar_total(&pool, "Corto", 12, Some("tv"))
+        .await
+        .unwrap();
+    let (_, _, html) = pedir(&app, "GET", "/ver?t=Corto&ep=1", Some(&cookie), "", None).await;
+    for ep in 1..=4 {
+        assert!(
+            plano(&html).contains(&format!("href=\"/ver?t=Corto&ep={ep}\"")),
+            "ep {ep}"
+        );
+    }
+    assert!(!html.contains("ep=5\""));
+    assert!(html.contains("aria-current=\"page\""));
+}

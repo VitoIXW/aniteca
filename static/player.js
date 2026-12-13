@@ -8,7 +8,15 @@ document.addEventListener('DOMContentLoaded', () => {
   const inicio = Number(video.dataset.inicio);
   const csrf = video.dataset.csrf;
   const aviso = document.getElementById('error-reproductor');
-  const siguiente = document.getElementById('siguiente-episodio');
+  const urlSiguiente = video.dataset.siguiente || '';
+  const capaCarga = document.getElementById('cargando-video');
+  const capaSiguiente = document.getElementById('capa-siguiente');
+  const cuentaSegundos = document.getElementById('cuenta-segundos');
+  const cuentaProgreso = document.getElementById('cuenta-progreso');
+  const cuentaAviso = document.getElementById('cuenta-aviso');
+  const selectorVelocidad = document.getElementById('velocidad');
+  const SEGUNDOS_CUENTA = 10;
+  let temporizadorCuenta = null;
   let hls = null;
   let reintentado = false;
   let falloFinal = false;
@@ -41,9 +49,63 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  function ocultarCarga() {
+    if (capaCarga) capaCarga.hidden = true;
+  }
+
+  function guardarVelocidad(valor) {
+    try { localStorage.setItem('aniteca.velocidad', String(valor)); } catch (_e) { /* sin almacenamiento */ }
+  }
+
+  function leerVelocidad() {
+    try {
+      const valor = Number(localStorage.getItem('aniteca.velocidad'));
+      if (selectorVelocidad && [...selectorVelocidad.options].some((o) => Number(o.value) === valor)) return valor;
+    } catch (_e) { /* sin almacenamiento */ }
+    return 1;
+  }
+
+  function aplicarVelocidad() {
+    const valor = leerVelocidad();
+    video.playbackRate = valor;
+    if (selectorVelocidad) selectorVelocidad.value = String(valor);
+  }
+
+  function pararCuenta() {
+    if (temporizadorCuenta !== null) {
+      clearInterval(temporizadorCuenta);
+      temporizadorCuenta = null;
+    }
+    if (capaSiguiente) capaSiguiente.hidden = true;
+    if (cuentaProgreso) cuentaProgreso.classList.remove('corriendo');
+  }
+
+  function iniciarCuenta() {
+    if (!urlSiguiente || !capaSiguiente || temporizadorCuenta !== null) return;
+    const fin = performance.now() + SEGUNDOS_CUENTA * 1000;
+    cuentaSegundos.textContent = String(SEGUNDOS_CUENTA);
+    capaSiguiente.hidden = false;
+    if (cuentaProgreso) {
+      cuentaProgreso.classList.remove('corriendo');
+      void cuentaProgreso.getBoundingClientRect();
+      cuentaProgreso.classList.add('corriendo');
+    }
+    temporizadorCuenta = setInterval(() => {
+      const quedan = Math.max(0, Math.ceil((fin - performance.now()) / 1000));
+      cuentaSegundos.textContent = String(quedan);
+      if (cuentaAviso && quedan > 0 && quedan <= 3) cuentaAviso.textContent = `Siguiente episodio en ${quedan}`;
+      if (quedan <= 0) {
+        clearInterval(temporizadorCuenta);
+        temporizadorCuenta = null;
+        location.href = urlSiguiente;
+      }
+    }, 250);
+  }
+
   function mostrarError() {
     if (falloFinal) return;
     falloFinal = true;
+    ocultarCarga();
     aviso.textContent = 'No se pudo reproducir el episodio';
     aviso.hidden = false;
   }
@@ -112,8 +174,22 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     posicionPendiente = 0;
     esperandoMetadatos = false;
+    aplicarVelocidad();
   });
-  video.addEventListener('playing', () => { haEmpezado = true; });
+  video.addEventListener('playing', () => { haEmpezado = true; ocultarCarga(); });
+  video.addEventListener('canplay', ocultarCarga);
+  video.addEventListener('play', pararCuenta);
+  video.addEventListener('seeking', pararCuenta);
+  if (selectorVelocidad) {
+    selectorVelocidad.value = String(leerVelocidad());
+    selectorVelocidad.addEventListener('change', () => {
+      const valor = Number(selectorVelocidad.value);
+      video.playbackRate = valor;
+      guardarVelocidad(valor);
+    });
+  }
+  const cancelar = document.getElementById('cancelar-siguiente');
+  if (cancelar) cancelar.addEventListener('click', pararCuenta);
   video.addEventListener('timeupdate', () => {
     if (Number.isFinite(video.currentTime) && video.currentTime >= 0) {
       ultimaPosicion = video.currentTime;
@@ -123,7 +199,7 @@ document.addEventListener('DOMContentLoaded', () => {
   video.addEventListener('pause', () => guardar());
   video.addEventListener('ended', () => {
     guardar();
-    if (siguiente) siguiente.classList.add('boton-principal');
+    iniciarCuenta();
   });
   window.addEventListener('pagehide', () => guardar(true));
   setInterval(() => {
