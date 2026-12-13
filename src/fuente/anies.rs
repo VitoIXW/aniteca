@@ -87,6 +87,7 @@ impl From<&crate::config::Config> for Limites {
 pub struct AniEs {
     script: PathBuf,
     limites: Limites,
+    entorno: Vec<(String, String)>,
     total: Arc<Semaphore>,
     auto: Arc<Semaphore>,
 }
@@ -98,6 +99,7 @@ impl AniEs {
     pub fn new(script: PathBuf, limites: Limites) -> Self {
         Self {
             script,
+            entorno: Vec::new(),
             total: Arc::new(Semaphore::new(limites.max_total)),
             auto: Arc::new(Semaphore::new(limites.max_auto)),
             limites,
@@ -106,6 +108,12 @@ impl AniEs {
 
     pub fn automatica(&self) -> AniEsAuto {
         AniEsAuto(self.clone())
+    }
+
+    /// Añade variables para scripts falsos en pruebas. HOME y TMPDIR siguen aislados por llamada.
+    pub fn con_entorno(mut self, entorno: Vec<(String, String)>) -> Self {
+        self.entorno = entorno;
+        self
     }
 
     async fn ejecutar<T: DeserializeOwned>(
@@ -133,6 +141,9 @@ impl AniEs {
         let home = tempfile::tempdir().map_err(|e| FuenteError::Fallo(e.to_string()))?;
         let tmp = tempfile::tempdir().map_err(|e| FuenteError::Fallo(e.to_string()))?;
         let mut comando = Command::new(&self.script);
+        for (clave, valor) in &self.entorno {
+            comando.env(clave, valor);
+        }
         comando
             .arg("--json")
             .args(argumentos)

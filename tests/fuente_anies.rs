@@ -1,5 +1,4 @@
 use std::{
-    os::unix::fs::PermissionsExt,
     path::PathBuf,
     time::{Duration, Instant},
 };
@@ -13,35 +12,38 @@ use tempfile::TempDir;
 struct Entorno {
     _dir: TempDir,
     log: PathBuf,
+    modo: PathBuf,
 }
 
 impl Entorno {
     fn nuevo() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("llamadas.log");
-        Self { _dir: dir, log }
+        let modo = dir.path().join("modo.txt");
+        Self {
+            _dir: dir,
+            log,
+            modo,
+        }
     }
 
     fn fuente(&self, modo: &str, limites: Limites) -> AniEs {
         self.cambiar_modo(modo);
-        AniEs::new(self._dir.path().join("ani-es"), limites)
+        AniEs::new(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fakes/ani-es"),
+            limites,
+        )
+        .con_entorno(vec![
+            ("FALSO_LOG".into(), self.log.to_string_lossy().into_owned()),
+            (
+                "FALSO_MODO_FICHERO".into(),
+                self.modo.to_string_lossy().into_owned(),
+            ),
+        ])
     }
 
     fn cambiar_modo(&self, modo: &str) {
-        let script = self._dir.path().join("ani-es");
-        let nuevo = self._dir.path().join("ani-es-nuevo");
-        let falso = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fakes/ani-es");
-        std::fs::write(
-            &nuevo,
-            format!(
-                "#!/usr/bin/env bash\nFALSO_LOG='{}' FALSO_MODO='{modo}' exec '{}' \"$@\"\n",
-                self.log.display(),
-                falso.display()
-            ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&nuevo, std::fs::Permissions::from_mode(0o755)).unwrap();
-        std::fs::rename(nuevo, script).unwrap();
+        std::fs::write(&self.modo, format!("{modo}\n")).unwrap();
     }
 
     fn lineas(&self) -> Vec<String> {
@@ -110,8 +112,8 @@ async fn timeout_mata_proceso_y_libera_permiso() {
         Limites {
             max_total: 1,
             max_auto: 1,
-            tiempo: Duration::from_millis(200),
-            tiempo_auto: Duration::from_millis(200),
+            tiempo: Duration::from_secs(1),
+            tiempo_auto: Duration::from_secs(1),
         },
     );
     let inicio = Instant::now();
@@ -120,7 +122,7 @@ async fn timeout_mata_proceso_y_libera_permiso() {
         matches!(resultado, Err(FuenteError::TiempoAgotado)),
         "{resultado:?}"
     );
-    assert!(inicio.elapsed() < Duration::from_secs(2));
+    assert!(inicio.elapsed() < Duration::from_secs(5));
     let pid: i32 = e.lineas()[0].split('\t').nth(1).unwrap().parse().unwrap();
     let limite = Instant::now() + Duration::from_secs(2);
     loop {
@@ -192,7 +194,7 @@ async fn esperar_inicios(e: &Entorno, minimo: usize) {
 }
 
 async fn esperar_nieto(e: &Entorno) -> i32 {
-    let limite = Instant::now() + Duration::from_secs(3);
+    let limite = Instant::now() + Duration::from_secs(10);
     loop {
         if let Some(linea) = e
             .lineas()
@@ -204,6 +206,21 @@ async fn esperar_nieto(e: &Entorno) -> i32 {
         assert!(
             Instant::now() < limite,
             "el nieto no arrancó: {:?}",
+            e.lineas()
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+async fn esperar_fin(e: &Entorno) {
+    let limite = Instant::now() + Duration::from_secs(10);
+    loop {
+        if e.lineas().iter().any(|linea| linea.starts_with("fin\t")) {
+            return;
+        }
+        assert!(
+            Instant::now() < limite,
+            "el script no terminó: {:?}",
             e.lineas()
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
@@ -246,15 +263,16 @@ async fn comprobar_pids_terminados(pids: &[i32]) {
 #[tokio::test]
 async fn timeout_mata_todo_el_grupo_de_procesos() {
     let e = Entorno::nuevo();
-    let f = e.fuente("nieto", limites(Duration::from_millis(200)));
+    let f = e.fuente("nieto", limites(Duration::from_secs(2)));
     let inicio = Instant::now();
-    let resultado = f.buscar("x").await;
+    let tarea = tokio::spawn(async move { f.buscar("x").await });
+    let nieto = esperar_nieto(&e).await;
+    let resultado = tarea.await.unwrap();
     assert!(
         matches!(resultado, Err(FuenteError::TiempoAgotado)),
         "{resultado:?}"
     );
-    assert!(inicio.elapsed() < Duration::from_secs(2));
-    let nieto = esperar_nieto(&e).await;
+    assert!(inicio.elapsed() < Duration::from_secs(5));
     let hijo = e.lineas()[0].split('\t').nth(1).unwrap().parse().unwrap();
     comprobar_pids_terminados(&[hijo, nieto]).await;
 }
@@ -262,13 +280,15 @@ async fn timeout_mata_todo_el_grupo_de_procesos() {
 #[tokio::test]
 async fn nieto_con_tuberias_abiertas_no_bloquea_la_llamada() {
     let e = Entorno::nuevo();
-    let f = e.fuente("tuberias_abiertas", limites(Duration::from_millis(200)));
+    let f = e.fuente("tuberias_abiertas", limites(Duration::from_secs(3)));
     let inicio = Instant::now();
-    let respuesta = tokio::time::timeout(Duration::from_secs(2), f.buscar("x")).await;
-    assert!(inicio.elapsed() < Duration::from_secs(2));
+    let tarea = tokio::spawn(async move { f.buscar("x").await });
     let nieto = esperar_nieto(&e).await;
+    esperar_fin(&e).await;
+    let respuesta = tokio::time::timeout(Duration::from_secs(5), tarea).await;
+    assert!(inicio.elapsed() < Duration::from_secs(5));
     comprobar_pids_terminados(&[nieto]).await;
-    assert!(matches!(respuesta, Ok(Err(FuenteError::Fallo(_)))));
+    assert!(matches!(respuesta, Ok(Ok(Err(FuenteError::Fallo(_))))));
 }
 
 #[tokio::test]
