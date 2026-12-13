@@ -85,6 +85,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const fin = performance.now() + SEGUNDOS_CUENTA * 1000;
     cuentaSegundos.textContent = String(SEGUNDOS_CUENTA);
     capaSiguiente.hidden = false;
+    const verYa = capaSiguiente.querySelector('a');
+    if (verYa) verYa.focus({ preventScroll: true });
     if (cuentaProgreso) {
       cuentaProgreso.classList.remove('corriendo');
       void cuentaProgreso.getBoundingClientRect();
@@ -178,6 +180,9 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   video.addEventListener('playing', () => { haEmpezado = true; ocultarCarga(); });
   video.addEventListener('canplay', ocultarCarga);
+  // Un mp4 directo con preload="metadata" puede no llegar a «canplay» sin que
+  // el usuario pulse; con los metadatos ya se puede reproducir.
+  video.addEventListener('loadedmetadata', ocultarCarga);
   video.addEventListener('play', pararCuenta);
   video.addEventListener('seeking', pararCuenta);
   if (selectorVelocidad) {
