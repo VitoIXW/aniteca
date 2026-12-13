@@ -14,6 +14,29 @@ en modo `--json` para obtener episodios y enlaces de vídeo.
 > `vendor/ani-es`); si ejecutas Aniteca sin Docker, usa ese fork, no el
 > original.
 
+## Qué hace
+
+- **Inicio** con el anime que tienes a medias en grande («▶ Continuar») y
+  filas de portadas: Continuar viendo, Episodios nuevos, Esperando, Viendo,
+  Para ver luego e Historial.
+- **Buscar** con resultados en rejilla de portadas.
+- **Mi lista** con filtros (Viendo, Esperando, Para ver luego, Con nuevos).
+- **Ficha** de cada anime con géneros, estudio, temporada, sinopsis,
+  temporadas y relacionados y «Te puede gustar»; episodios por páginas de 100
+  con progreso, visto y «marcar hasta aquí».
+- **Reproductor** con indicador de carga, velocidad de reproducción (0,75× a
+  2×), siguiente episodio automático con cuenta atrás y lista de episodios
+  cercanos. El progreso se guarda solo y el episodio se marca visto al 90 %.
+- **Episodios nuevos**: comprobación diaria de las series que sigues.
+- **Varias cuentas** en casa, cada una con su progreso, sus listas y su color
+  de acento (carmesí, violeta, ámbar, azul, verde o rosa).
+- Pensada para el móvil (barra de pestañas abajo) y funciona también en el
+  ordenador.
+
+Los metadatos extra (portadas, géneros, relacionados…) se leen de la ficha
+pública de JKAnime y son opcionales: si no están o fallan, todo sigue
+funcionando. El diseño está descrito en [DESIGN.md](DESIGN.md).
+
 > **Aviso.** Aniteca es una interfaz para sitios de terceros. No aloja,
 > almacena ni distribuye ningún contenido de vídeo: solo consulta esos sitios
 > mediante ani-es y reproduce en tu navegador los enlaces que ellos
@@ -139,6 +162,9 @@ el submódulo pasará a apuntar al original. Un workflow semanal abre un issue s
 - [hls.js](https://github.com/video-dev/hls.js) 1.7.5 (Apache-2.0) para
   reproducir HLS en el navegador; su licencia está en
   `static/LICENSE-hls.js.txt`.
+- [Sofia Sans Extra Condensed](https://github.com/lettersoup/Sofia-Sans)
+  (SIL Open Font License 1.1) para los títulos; su licencia está en
+  `static/fuentes/OFL-sofia-sans.txt`.
 
 ## Licencia
 
