@@ -1,0 +1,158 @@
+use sqlx::{Row, SqlitePool};
+use std::collections::HashMap;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EstadoEp {
+    pub segundo: f64,
+    pub duracion: f64,
+    pub visto: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Continuar {
+    pub episodio: u32,
+    pub segundo: f64,
+}
+
+pub async fn guardar(
+    pool: &SqlitePool,
+    usuario_id: i64,
+    titulo: &str,
+    episodio: u32,
+    segundo: f64,
+    duracion: f64,
+) -> Result<(), sqlx::Error> {
+    let visto = duracion > 0.0 && segundo / duracion >= 0.9;
+    sqlx::query("INSERT INTO progreso(usuario_id, titulo, episodio, segundo, duracion, visto, actualizado) VALUES (?, ?, ?, ?, ?, ?, max(unixepoch(), coalesce((SELECT max(actualizado) + 1 FROM progreso WHERE usuario_id = ? AND titulo = ?), 0))) ON CONFLICT(usuario_id, titulo, episodio) DO UPDATE SET segundo = excluded.segundo, duracion = excluded.duracion, visto = excluded.visto, actualizado = excluded.actualizado")
+        .bind(usuario_id).bind(titulo).bind(i64::from(episodio)).bind(segundo).bind(duracion).bind(visto).bind(usuario_id).bind(titulo).execute(pool).await?;
+    if visto {
+        quitar_nuevo(pool, usuario_id, titulo, episodio).await?;
+    }
+    Ok(())
+}
+
+async fn quitar_nuevo(
+    pool: &SqlitePool,
+    usuario_id: i64,
+    titulo: &str,
+    episodio: u32,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "DELETE FROM episodios_nuevos WHERE usuario_id = ? AND titulo = ? AND episodio = ?",
+    )
+    .bind(usuario_id)
+    .bind(titulo)
+    .bind(i64::from(episodio))
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub async fn marcar(
+    pool: &SqlitePool,
+    usuario_id: i64,
+    titulo: &str,
+    episodio: u32,
+    visto: bool,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO progreso(usuario_id, titulo, episodio, segundo, duracion, visto, actualizado) VALUES (?, ?, ?, 0, 0, ?, max(unixepoch(), coalesce((SELECT max(actualizado) + 1 FROM progreso WHERE usuario_id = ? AND titulo = ?), 0))) ON CONFLICT(usuario_id, titulo, episodio) DO UPDATE SET visto = excluded.visto, actualizado = excluded.actualizado")
+        .bind(usuario_id).bind(titulo).bind(i64::from(episodio)).bind(visto).bind(usuario_id).bind(titulo).execute(pool).await?;
+    if visto {
+        quitar_nuevo(pool, usuario_id, titulo, episodio).await?;
+    }
+    Ok(())
+}
+
+async fn marcar_rango(
+    pool: &SqlitePool,
+    usuario_id: i64,
+    titulo: &str,
+    ultimo: u32,
+) -> Result<(), sqlx::Error> {
+    if ultimo == 0 {
+        return Ok(());
+    }
+    sqlx::query("WITH RECURSIVE numeros(ep) AS (SELECT 1 UNION ALL SELECT ep + 1 FROM numeros WHERE ep < ?) INSERT INTO progreso(usuario_id, titulo, episodio, segundo, duracion, visto, actualizado) SELECT ?, ?, ep, 0, 0, 1, unixepoch() FROM numeros WHERE true ON CONFLICT(usuario_id, titulo, episodio) DO UPDATE SET visto = 1, actualizado = excluded.actualizado")
+        .bind(i64::from(ultimo)).bind(usuario_id).bind(titulo).execute(pool).await?;
+    sqlx::query("DELETE FROM episodios_nuevos WHERE usuario_id = ? AND titulo = ? AND episodio BETWEEN 1 AND ?")
+        .bind(usuario_id).bind(titulo).bind(i64::from(ultimo)).execute(pool).await?;
+    Ok(())
+}
+
+pub async fn marcar_hasta(
+    pool: &SqlitePool,
+    usuario_id: i64,
+    titulo: &str,
+    episodio: u32,
+) -> Result<(), sqlx::Error> {
+    marcar_rango(pool, usuario_id, titulo, episodio).await
+}
+
+pub async fn marcar_todo(
+    pool: &SqlitePool,
+    usuario_id: i64,
+    titulo: &str,
+    total: u32,
+) -> Result<(), sqlx::Error> {
+    marcar_rango(pool, usuario_id, titulo, total).await
+}
+
+pub async fn desmarcar_todo(
+    pool: &SqlitePool,
+    usuario_id: i64,
+    titulo: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE progreso SET visto = 0, actualizado = unixepoch() WHERE usuario_id = ? AND titulo = ?")
+        .bind(usuario_id).bind(titulo).execute(pool).await?;
+    Ok(())
+}
+
+pub async fn estados(
+    pool: &SqlitePool,
+    usuario_id: i64,
+    titulo: &str,
+) -> Result<HashMap<u32, EstadoEp>, sqlx::Error> {
+    let filas = sqlx::query("SELECT episodio, segundo, duracion, visto FROM progreso WHERE usuario_id = ? AND titulo = ?")
+        .bind(usuario_id).bind(titulo).fetch_all(pool).await?;
+    Ok(filas
+        .into_iter()
+        .map(|f| {
+            (
+                f.get::<i64, _>("episodio") as u32,
+                EstadoEp {
+                    segundo: f.get("segundo"),
+                    duracion: f.get("duracion"),
+                    visto: f.get("visto"),
+                },
+            )
+        })
+        .collect())
+}
+
+pub async fn continuar(
+    pool: &SqlitePool,
+    usuario_id: i64,
+    titulo: &str,
+    total: u32,
+) -> Result<Option<Continuar>, sqlx::Error> {
+    let fila = sqlx::query("SELECT episodio, segundo, visto FROM progreso WHERE usuario_id = ? AND titulo = ? ORDER BY actualizado DESC, episodio DESC LIMIT 1")
+        .bind(usuario_id).bind(titulo).fetch_optional(pool).await?;
+    let Some(fila) = fila else {
+        return Ok((total > 0).then_some(Continuar {
+            episodio: 1,
+            segundo: 0.0,
+        }));
+    };
+    let episodio = fila.get::<i64, _>("episodio") as u32;
+    if fila.get::<bool, _>("visto") {
+        Ok((episodio < total).then_some(Continuar {
+            episodio: episodio + 1,
+            segundo: 0.0,
+        }))
+    } else {
+        Ok(Some(Continuar {
+            episodio,
+            segundo: fila.get("segundo"),
+        }))
+    }
+}

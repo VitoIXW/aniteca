@@ -1,0 +1,97 @@
+use sqlx::{Row, SqlitePool};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Anime {
+    pub titulo: String,
+    pub total: u32,
+    pub tipo: Option<String>,
+    pub estado: Option<String>,
+    pub portada: Option<String>,
+    pub sinopsis: Option<String>,
+    pub comprobado: Option<i64>,
+    pub metadatos: Option<i64>,
+    pub nuevo_desde: Option<i64>,
+    pub nuevo_hasta: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Metadatos {
+    pub estado: Option<String>,
+    pub portada: Option<String>,
+    pub sinopsis: Option<String>,
+}
+
+pub async fn asegurar(pool: &SqlitePool, titulo: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT OR IGNORE INTO animes(titulo) VALUES (?)")
+        .bind(titulo)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+pub async fn obtener(pool: &SqlitePool, titulo: &str) -> Result<Option<Anime>, sqlx::Error> {
+    let fila = sqlx::query("SELECT titulo, total, tipo, estado, portada, sinopsis, comprobado, metadatos, nuevo_desde, nuevo_hasta FROM animes WHERE titulo = ?")
+        .bind(titulo).fetch_optional(pool).await?;
+    Ok(fila.map(|f| Anime {
+        titulo: f.get("titulo"),
+        total: f.get::<Option<i64>, _>("total").unwrap_or(0) as u32,
+        tipo: f.get("tipo"),
+        estado: f.get("estado"),
+        portada: f.get("portada"),
+        sinopsis: f.get("sinopsis"),
+        comprobado: f.get("comprobado"),
+        metadatos: f.get("metadatos"),
+        nuevo_desde: f.get("nuevo_desde"),
+        nuevo_hasta: f.get("nuevo_hasta"),
+    }))
+}
+
+pub async fn actualizar_total(
+    pool: &SqlitePool,
+    titulo: &str,
+    total: u32,
+    tipo: Option<&str>,
+) -> Result<Option<u32>, sqlx::Error> {
+    asegurar(pool, titulo).await?;
+    let anterior = sqlx::query("SELECT total, comprobado FROM animes WHERE titulo = ?")
+        .bind(titulo)
+        .fetch_one(pool)
+        .await?;
+    let previo = anterior
+        .get::<Option<i64>, _>("comprobado")
+        .and_then(|_| anterior.get::<Option<i64>, _>("total").map(|n| n as u32));
+    sqlx::query("UPDATE animes SET total = ?, tipo = ?, comprobado = unixepoch() WHERE titulo = ?")
+        .bind(i64::from(total))
+        .bind(tipo)
+        .bind(titulo)
+        .execute(pool)
+        .await?;
+    Ok(previo)
+}
+
+pub async fn guardar_metadatos(
+    pool: &SqlitePool,
+    titulo: &str,
+    datos: Metadatos,
+) -> Result<(), sqlx::Error> {
+    asegurar(pool, titulo).await?;
+    sqlx::query("UPDATE animes SET estado = ?, portada = ?, sinopsis = ?, metadatos = unixepoch() WHERE titulo = ?")
+        .bind(datos.estado).bind(datos.portada).bind(datos.sinopsis).bind(titulo).execute(pool).await?;
+    Ok(())
+}
+
+pub async fn marcar_nuevo_detectado(
+    pool: &SqlitePool,
+    titulo: &str,
+    desde: i64,
+    hasta: i64,
+) -> Result<(), sqlx::Error> {
+    asegurar(pool, titulo).await?;
+    sqlx::query("UPDATE animes SET nuevo_desde = ?, nuevo_hasta = ? WHERE titulo = ?")
+        .bind(desde)
+        .bind(hasta)
+        .bind(titulo)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
