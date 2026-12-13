@@ -1,6 +1,6 @@
 use std::{
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
     },
     time::Duration,
@@ -25,6 +25,51 @@ use chrono::{FixedOffset, TimeZone};
 use sqlx::SqlitePool;
 
 struct FuenteLenta(AtomicUsize);
+
+#[derive(Default)]
+struct FuenteConTiempos(Mutex<Vec<(String, tokio::time::Instant)>>);
+
+#[derive(Default)]
+struct FuenteConPanico(AtomicUsize);
+
+#[async_trait]
+impl Fuente for FuenteConPanico {
+    async fn buscar(&self, _: &str) -> Result<Vec<String>, FuenteError> {
+        Ok(vec![])
+    }
+    async fn episodios(&self, _: &str) -> Result<Episodios, FuenteError> {
+        if self.0.fetch_add(1, Ordering::SeqCst) == 0 {
+            panic!("fallo de prueba");
+        }
+        Ok(Episodios {
+            total: 1,
+            tipo: "serie".into(),
+        })
+    }
+    async fn video(&self, _: &str, _: u32) -> Result<Video, FuenteError> {
+        unreachable!()
+    }
+}
+
+#[async_trait]
+impl Fuente for FuenteConTiempos {
+    async fn buscar(&self, _: &str) -> Result<Vec<String>, FuenteError> {
+        Ok(vec![])
+    }
+    async fn episodios(&self, titulo: &str) -> Result<Episodios, FuenteError> {
+        self.0
+            .lock()
+            .unwrap()
+            .push((titulo.into(), tokio::time::Instant::now()));
+        Ok(Episodios {
+            total: 1,
+            tipo: "serie".into(),
+        })
+    }
+    async fn video(&self, _: &str, _: u32) -> Result<Video, FuenteError> {
+        unreachable!()
+    }
+}
 
 #[async_trait]
 impl Fuente for FuenteLenta {
@@ -106,6 +151,49 @@ async fn nuevos_actualizan_total_avisos_e_intervalo() {
         nuevos::de_usuario(&pool, ana).await.unwrap(),
         vec![("Serie".into(), vec![1154, 1155])]
     );
+}
+
+#[tokio::test]
+async fn error_al_registrar_revierte_total_y_permite_reintentar() {
+    let pool = db::en_memoria().await;
+    let ana = usuario(&pool).await;
+    seguimiento::marcar_viendo(&pool, ana, "Serie", true)
+        .await
+        .unwrap();
+    anime(&pool, "Serie", Some(10), Some(1000), None).await;
+    sqlx::query("CREATE TRIGGER fallar_avisos BEFORE INSERT ON episodios_nuevos BEGIN SELECT RAISE(FAIL, 'avisos bloqueados'); END")
+        .execute(&pool).await.unwrap();
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("Serie", 11, "serie"));
+    let cache = cache(fuente.clone());
+    assert!(
+        comprobar_anime(&pool, &cache, "Serie", Origen::Auto, 2000)
+            .await
+            .is_err()
+    );
+    let tras_error = animes::obtener(&pool, "Serie").await.unwrap().unwrap();
+    assert_eq!(
+        (
+            tras_error.total,
+            tras_error.comprobado,
+            tras_error.nuevo_desde
+        ),
+        (10, Some(1000), None)
+    );
+    sqlx::query("DROP TRIGGER fallar_avisos")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        comprobar_anime(&pool, &cache, "Serie", Origen::Auto, 3000)
+            .await
+            .unwrap(),
+        Cambio::Nuevos(11, 11)
+    );
+    assert_eq!(
+        nuevos::de_usuario(&pool, ana).await.unwrap(),
+        vec![("Serie".into(), vec![11])]
+    );
+    assert_eq!(fuente.llamadas_episodios(), 2);
 }
 
 #[tokio::test]
@@ -306,6 +394,120 @@ async fn lanzar_usa_pausas_configuradas() {
 }
 
 #[tokio::test]
+async fn diaria_no_deriva_y_fecha_cada_anime_al_comprobarlo() {
+    let pool = db::en_memoria().await;
+    let ana = usuario(&pool).await;
+    for titulo in ["A", "B", "C"] {
+        seguimiento::marcar_viendo(&pool, ana, titulo, true)
+            .await
+            .unwrap();
+    }
+    let fuente = Arc::new(FuenteConTiempos::default());
+    let cache = Arc::new(ConCache::new(fuente.clone(), fuente.clone()));
+    let mut config = Config::desde(|_| None).unwrap();
+    config.pausa = (Duration::from_secs(10 * 60), Duration::from_secs(10 * 60));
+    let tz = FixedOffset::east_opt(3600).unwrap();
+    let inicio = tz.with_ymd_and_hms(2026, 12, 8, 3, 59, 0).unwrap();
+    let comprobador = Comprobador::new();
+    tokio::time::pause();
+    let tarea = comprobador.lanzar_desde(pool.clone(), cache, config, inicio);
+    tokio::task::yield_now().await;
+    tokio::time::advance(Duration::from_secs(61)).await;
+    for _ in 0..10000 {
+        if !fuente.0.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(fuente.0.lock().unwrap().len(), 1);
+    for _ in 0..10000 {
+        tokio::task::yield_now().await;
+    }
+    tokio::time::advance(Duration::from_secs(10 * 60 + 1)).await;
+    for _ in 0..10000 {
+        if fuente.0.lock().unwrap().len() >= 2 {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(fuente.0.lock().unwrap().len(), 2);
+    for _ in 0..10000 {
+        tokio::task::yield_now().await;
+    }
+    tokio::time::advance(Duration::from_secs(10 * 60 + 1)).await;
+    for _ in 0..10000 {
+        if fuente.0.lock().unwrap().len() >= 3 {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(fuente.0.lock().unwrap().len(), 3);
+    for _ in 0..10000 {
+        tokio::task::yield_now().await;
+    }
+    let primera = fuente.0.lock().unwrap()[0].1;
+    let proximo = primera + Duration::from_secs(24 * 3600 + 1);
+    tokio::time::advance(proximo - tokio::time::Instant::now()).await;
+    for _ in 0..10000 {
+        if fuente.0.lock().unwrap().len() >= 4 {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(fuente.0.lock().unwrap().len(), 4);
+    {
+        let llamadas = fuente.0.lock().unwrap();
+        assert_eq!(llamadas[3].0, "A");
+        assert!(
+            (Duration::from_secs(24 * 3600 - 1)..=Duration::from_secs(24 * 3600 + 1))
+                .contains(&llamadas[3].1.duration_since(llamadas[0].1))
+        );
+    }
+    tarea.abort();
+    tokio::time::resume();
+    let b = animes::obtener(&pool, "B").await.unwrap().unwrap();
+    let c = animes::obtener(&pool, "C").await.unwrap().unwrap();
+    assert!(b.comprobado.unwrap() < c.comprobado.unwrap());
+}
+
+#[tokio::test]
+async fn panico_en_una_pasada_no_mata_el_bucle() {
+    let pool = db::en_memoria().await;
+    let ana = usuario(&pool).await;
+    seguimiento::marcar_viendo(&pool, ana, "Serie", true)
+        .await
+        .unwrap();
+    let fuente = Arc::new(FuenteConPanico::default());
+    let cache = Arc::new(ConCache::new(fuente.clone(), fuente.clone()));
+    let tz = FixedOffset::east_opt(3600).unwrap();
+    let inicio = tz.with_ymd_and_hms(2026, 12, 8, 3, 59, 0).unwrap();
+    let comprobador = Comprobador::new();
+    tokio::time::pause();
+    let tarea = comprobador.lanzar_desde(pool, cache, Config::desde(|_| None).unwrap(), inicio);
+    tokio::task::yield_now().await;
+    tokio::time::advance(Duration::from_secs(61)).await;
+    for _ in 0..10000 {
+        if fuente.0.load(Ordering::SeqCst) == 1 {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    for _ in 0..10000 {
+        tokio::task::yield_now().await;
+    }
+    assert!(!tarea.is_finished());
+    tokio::time::advance(Duration::from_secs(24 * 3600)).await;
+    for _ in 0..10000 {
+        if fuente.0.load(Ordering::SeqCst) == 2 {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(fuente.0.load(Ordering::SeqCst), 2);
+    tarea.abort();
+}
+
+#[tokio::test]
 async fn inicio_solo_lanza_una_pasada_cada_media_hora() {
     let pool = db::en_memoria().await;
     let ana = usuario(&pool).await;
@@ -315,9 +517,58 @@ async fn inicio_solo_lanza_una_pasada_cada_media_hora() {
     let fuente = Arc::new(FuenteFalsa::new().con_anime("A", 1, "serie"));
     let cache = Arc::new(cache(fuente.clone()));
     let comprobador = Comprobador::new();
+    let primera = comprobador
+        .comprobar_esperando_si_toca(pool.clone(), cache.clone(), 1000)
+        .await
+        .unwrap();
+    assert!(
+        comprobador
+            .comprobar_esperando_si_toca(pool.clone(), cache.clone(), 1000)
+            .await
+            .is_none()
+    );
+    primera.await.unwrap();
+    assert_eq!(fuente.llamadas_episodios(), 1);
+    assert!(
+        comprobador
+            .comprobar_esperando_si_toca(pool.clone(), cache.clone(), 1000)
+            .await
+            .is_none()
+    );
+    assert_eq!(fuente.llamadas_episodios(), 1);
+    let segunda = comprobador
+        .comprobar_esperando_si_toca(pool, cache, 2860)
+        .await
+        .unwrap();
+    segunda.await.unwrap();
+    assert_eq!(fuente.llamadas_episodios(), 2);
+}
+
+#[tokio::test]
+async fn inicio_solo_revisa_esperando_caducados_y_pausa_diez_segundos() {
+    let pool = db::en_memoria().await;
+    let ana = usuario(&pool).await;
+    for titulo in ["A", "B", "Reciente"] {
+        seguimiento::marcar_esperando(&pool, ana, titulo, true)
+            .await
+            .unwrap();
+    }
+    anime(&pool, "A", Some(1), Some(1000), None).await;
+    anime(&pool, "B", Some(1), None, None).await;
+    anime(&pool, "Reciente", Some(1), Some(2900), None).await;
+    let fuente = Arc::new(
+        FuenteFalsa::new()
+            .con_anime("A", 1, "serie")
+            .con_anime("B", 1, "serie")
+            .con_anime("Reciente", 1, "serie"),
+    );
+    let cache = Arc::new(cache(fuente.clone()));
+    let comprobador = Comprobador::new();
+    let pasada = comprobador
+        .comprobar_esperando_si_toca(pool.clone(), cache.clone(), 3000)
+        .await
+        .unwrap();
     tokio::time::pause();
-    comprobador.comprobar_esperando_si_toca(pool.clone(), cache.clone(), 1000);
-    comprobador.comprobar_esperando_si_toca(pool.clone(), cache.clone(), 1000);
     for _ in 0..10000 {
         if fuente.llamadas_episodios() == 1 {
             break;
@@ -325,18 +576,27 @@ async fn inicio_solo_lanza_una_pasada_cada_media_hora() {
         tokio::task::yield_now().await;
     }
     assert_eq!(fuente.llamadas_episodios(), 1);
-    comprobador.comprobar_esperando_si_toca(pool.clone(), cache.clone(), 1000);
-    tokio::task::yield_now().await;
-    assert_eq!(fuente.llamadas_episodios(), 1);
     for _ in 0..10000 {
         tokio::task::yield_now().await;
     }
-    tokio::time::advance(Duration::from_secs(31 * 60)).await;
-    comprobador.comprobar_esperando_si_toca(pool, cache, 2860);
+    tokio::time::advance(Duration::from_secs(9)).await;
+    assert_eq!(fuente.llamadas_episodios(), 1);
+    tokio::time::advance(Duration::from_secs(2)).await;
     for _ in 0..10000 {
         if fuente.llamadas_episodios() == 2 {
             break;
         }
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(fuente.llamadas_episodios(), 2);
+    pasada.await.unwrap();
+    assert!(
+        comprobador
+            .comprobar_esperando_si_toca(pool, cache, 3000)
+            .await
+            .is_none()
+    );
+    for _ in 0..10000 {
         tokio::task::yield_now().await;
     }
     assert_eq!(fuente.llamadas_episodios(), 2);
@@ -363,6 +623,9 @@ async fn lanzar_revisa_esperando_cada_diez_minutos_con_reloj_virtual() {
     seguimiento::marcar_esperando(&pool, ana, "Serie", true)
         .await
         .unwrap();
+    seguimiento::marcar_esperando(&pool, ana, "Fuera", true)
+        .await
+        .unwrap();
     let tz = FixedOffset::east_opt(3600).unwrap();
     let ts = |d, h| {
         tz.with_ymd_and_hms(2026, 12, d, h, 0, 0)
@@ -370,13 +633,18 @@ async fn lanzar_revisa_esperando_cada_diez_minutos_con_reloj_virtual() {
             .timestamp()
     };
     anime(&pool, "Serie", Some(10), Some(ts(15, 7)), None).await;
+    anime(&pool, "Fuera", Some(1), Some(ts(15, 7)), None).await;
     sqlx::query("UPDATE animes SET nuevo_desde = ?, nuevo_hasta = ? WHERE titulo = 'Serie'")
         .bind(ts(8, 16))
         .bind(ts(8, 18))
         .execute(&pool)
         .await
         .unwrap();
-    let fuente = Arc::new(FuenteFalsa::new().con_anime("Serie", 11, "serie"));
+    let fuente = Arc::new(
+        FuenteFalsa::new()
+            .con_anime("Serie", 11, "serie")
+            .con_anime("Fuera", 1, "serie"),
+    );
     let cache = Arc::new(cache(fuente.clone()));
     let inicio = tz.with_ymd_and_hms(2026, 12, 15, 10, 0, 0).unwrap();
     let comprobador = Comprobador::new();
@@ -398,13 +666,28 @@ async fn lanzar_revisa_esperando_cada_diez_minutos_con_reloj_virtual() {
         tokio::task::yield_now().await;
     }
     assert_eq!(fuente.llamadas_episodios(), 1);
+    tokio::time::resume();
+    for _ in 0..10000 {
+        if animes::obtener(&pool, "Serie")
+            .await
+            .unwrap()
+            .unwrap()
+            .comprobado
+            .is_some_and(|fecha| fecha >= ts(15, 10) + 10 * 60)
+        {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    comprobador
+        .comprobar_esperando_si_toca(pool, cache, ts(15, 10))
+        .await
+        .unwrap()
+        .await
+        .unwrap();
     for _ in 0..10000 {
         tokio::task::yield_now().await;
     }
-    comprobador.comprobar_esperando_si_toca(pool, cache, ts(15, 10));
-    for _ in 0..10000 {
-        tokio::task::yield_now().await;
-    }
-    assert_eq!(fuente.llamadas_episodios(), 1);
+    assert_eq!(fuente.llamadas_episodios(), 2);
     tarea.abort();
 }

@@ -1,4 +1,4 @@
-use sqlx::{Row, SqlitePool};
+use sqlx::{Row, SqliteConnection, SqlitePool};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Anime {
@@ -69,6 +69,35 @@ pub async fn actualizar_total(
     Ok(previo)
 }
 
+pub async fn actualizar_total_en(
+    conexion: &mut SqliteConnection,
+    titulo: &str,
+    total: u32,
+    tipo: Option<&str>,
+    ahora: i64,
+) -> Result<Option<(u32, i64)>, sqlx::Error> {
+    sqlx::query("INSERT OR IGNORE INTO animes(titulo) VALUES (?)")
+        .bind(titulo)
+        .execute(&mut *conexion)
+        .await?;
+    let anterior = sqlx::query("SELECT total, comprobado FROM animes WHERE titulo = ?")
+        .bind(titulo)
+        .fetch_one(&mut *conexion)
+        .await?;
+    let previo = anterior
+        .get::<Option<i64>, _>("comprobado")
+        .zip(anterior.get::<Option<i64>, _>("total"))
+        .map(|(fecha, cantidad)| (cantidad as u32, fecha));
+    sqlx::query("UPDATE animes SET total = ?, tipo = ?, comprobado = ? WHERE titulo = ?")
+        .bind(i64::from(total))
+        .bind(tipo)
+        .bind(ahora)
+        .bind(titulo)
+        .execute(&mut *conexion)
+        .await?;
+    Ok(previo)
+}
+
 pub async fn guardar_metadatos(
     pool: &SqlitePool,
     titulo: &str,
@@ -87,11 +116,21 @@ pub async fn marcar_nuevo_detectado(
     hasta: i64,
 ) -> Result<(), sqlx::Error> {
     asegurar(pool, titulo).await?;
+    let mut conexion = pool.acquire().await?;
+    marcar_nuevo_detectado_en(&mut conexion, titulo, desde, hasta).await
+}
+
+pub async fn marcar_nuevo_detectado_en(
+    conexion: &mut SqliteConnection,
+    titulo: &str,
+    desde: i64,
+    hasta: i64,
+) -> Result<(), sqlx::Error> {
     sqlx::query("UPDATE animes SET nuevo_desde = ?, nuevo_hasta = ? WHERE titulo = ?")
         .bind(desde)
         .bind(hasta)
         .bind(titulo)
-        .execute(pool)
+        .execute(conexion)
         .await?;
     Ok(())
 }

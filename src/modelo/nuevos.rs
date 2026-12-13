@@ -1,4 +1,4 @@
-use sqlx::{Row, SqlitePool};
+use sqlx::{Row, SqliteConnection, SqlitePool};
 
 pub async fn registrar(
     pool: &SqlitePool,
@@ -9,8 +9,21 @@ pub async fn registrar(
     if desde == 0 || hasta < desde {
         return Ok(());
     }
+    let mut conexion = pool.acquire().await?;
+    registrar_en(&mut conexion, titulo, desde, hasta).await
+}
+
+pub async fn registrar_en(
+    conexion: &mut SqliteConnection,
+    titulo: &str,
+    desde: u32,
+    hasta: u32,
+) -> Result<(), sqlx::Error> {
+    if desde == 0 || hasta < desde {
+        return Ok(());
+    }
     sqlx::query("WITH RECURSIVE numeros(ep) AS (SELECT ? UNION ALL SELECT ep + 1 FROM numeros WHERE ep < ?) INSERT INTO episodios_nuevos(usuario_id, titulo, episodio, detectado, avisado) SELECT s.usuario_id, s.titulo, n.ep, unixepoch(), 0 FROM seguimientos s CROSS JOIN numeros n WHERE s.titulo = ? AND NOT EXISTS (SELECT 1 FROM progreso p WHERE p.usuario_id = s.usuario_id AND p.titulo = s.titulo AND p.episodio = n.ep AND p.visto = 1) ON CONFLICT(usuario_id, titulo, episodio) DO UPDATE SET avisado = 0")
-        .bind(i64::from(desde)).bind(i64::from(hasta)).bind(titulo).execute(pool).await?;
+        .bind(i64::from(desde)).bind(i64::from(hasta)).bind(titulo).execute(conexion).await?;
     Ok(())
 }
 
