@@ -72,15 +72,17 @@ document.addEventListener('DOMContentLoaded', () => {
       video.src = url;
       return;
     }
-    if (video.canPlayType('application/vnd.apple.mpegurl')) {
-      video.src = url;
-    } else if (window.Hls && Hls.isSupported()) {
+    // hls.js primero: el HLS nativo de Chrome en Android no reproduce estas
+    // listas. El nativo queda para navegadores sin MSE (iPhone antiguos).
+    if (window.Hls && Hls.isSupported()) {
       hls = new Hls();
       hls.on(Hls.Events.MEDIA_ATTACHED, () => hls.loadSource(url));
       hls.on(Hls.Events.ERROR, (_evento, datos) => {
         if (datos.fatal) fallo();
       });
       hls.attachMedia(video);
+    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      video.src = url;
     } else {
       fallo();
     }
