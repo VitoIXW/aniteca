@@ -118,8 +118,11 @@ impl<K: Eq + Hash, T: Clone> Almacen<K, T> {
                 casilla
             }
         };
+        // Si otra petición estaba usando la casilla, su resultado fresco satisface
+        // también esta comprobación forzada sin repetir la llamada a la fuente.
+        let esperando = casilla.try_lock().is_err();
         let mut entrada = casilla.lock().await;
-        if !forzar
+        if (!forzar || esperando)
             && let Some(actual) = entrada
                 .as_ref()
                 .filter(|actual| Instant::now() < actual.hasta)
