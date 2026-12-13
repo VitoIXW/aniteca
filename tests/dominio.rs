@@ -180,13 +180,19 @@ async fn marcado_masivo_y_aislamiento() {
     progreso::marcar_todo(&pool, ana, "One Piece", 1155)
         .await
         .unwrap();
+    let estados = progreso::estados(&pool, ana, "One Piece").await.unwrap();
+    assert_eq!(estados.len(), 1155);
+    assert!(estados.values().all(|e| e.visto));
     progreso::desmarcar_todo(&pool, ana, "One Piece")
         .await
         .unwrap();
     assert!(inicio.elapsed() < Duration::from_secs(1));
-    let estados = progreso::estados(&pool, ana, "One Piece").await.unwrap();
-    assert_eq!(estados.len(), 1155);
-    assert!(estados.values().all(|e| !e.visto));
+    assert!(
+        progreso::estados(&pool, ana, "One Piece")
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[tokio::test]
@@ -237,6 +243,93 @@ async fn continuar_elige_ultima_actualizacion_aunque_sea_episodio_menor() {
         Some(progreso::Continuar {
             episodio: 1,
             segundo: 25.0
+        })
+    );
+}
+
+#[tokio::test]
+async fn continuar_tras_marcados_masivos_sigue_el_ultimo_del_rango() {
+    let pool = db::en_memoria().await;
+    let (ana, _) = usuarios(&pool).await;
+    progreso::guardar(&pool, ana, "One Piece", 1155, 25.0, 100.0)
+        .await
+        .unwrap();
+    progreso::marcar_hasta(&pool, ana, "One Piece", 1049)
+        .await
+        .unwrap();
+    assert_eq!(
+        progreso::continuar(&pool, ana, "One Piece", 1155)
+            .await
+            .unwrap(),
+        Some(progreso::Continuar {
+            episodio: 1050,
+            segundo: 0.0
+        })
+    );
+    progreso::marcar_todo(&pool, ana, "One Piece", 1155)
+        .await
+        .unwrap();
+    assert_eq!(
+        progreso::continuar(&pool, ana, "One Piece", 1155)
+            .await
+            .unwrap(),
+        None
+    );
+}
+
+#[tokio::test]
+async fn desmarcar_todo_reinicia_tras_marcado_parcial_o_completo() {
+    let pool = db::en_memoria().await;
+    let (ana, _) = usuarios(&pool).await;
+    progreso::marcar_hasta(&pool, ana, "One Piece", 1049)
+        .await
+        .unwrap();
+    progreso::desmarcar_todo(&pool, ana, "One Piece")
+        .await
+        .unwrap();
+    assert_eq!(
+        progreso::continuar(&pool, ana, "One Piece", 1155)
+            .await
+            .unwrap(),
+        Some(progreso::Continuar {
+            episodio: 1,
+            segundo: 0.0
+        })
+    );
+    progreso::marcar_todo(&pool, ana, "One Piece", 1155)
+        .await
+        .unwrap();
+    progreso::desmarcar_todo(&pool, ana, "One Piece")
+        .await
+        .unwrap();
+    assert_eq!(
+        progreso::continuar(&pool, ana, "One Piece", 1155)
+            .await
+            .unwrap(),
+        Some(progreso::Continuar {
+            episodio: 1,
+            segundo: 0.0
+        })
+    );
+}
+
+#[tokio::test]
+async fn guardar_despues_de_marcar_hasta_recupera_el_episodio_tocado() {
+    let pool = db::en_memoria().await;
+    let (ana, _) = usuarios(&pool).await;
+    progreso::marcar_hasta(&pool, ana, "One Piece", 10)
+        .await
+        .unwrap();
+    progreso::guardar(&pool, ana, "One Piece", 3, 100.0, 1000.0)
+        .await
+        .unwrap();
+    assert_eq!(
+        progreso::continuar(&pool, ana, "One Piece", 1155)
+            .await
+            .unwrap(),
+        Some(progreso::Continuar {
+            episodio: 3,
+            segundo: 100.0
         })
     );
 }

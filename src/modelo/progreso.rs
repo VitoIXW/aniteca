@@ -72,8 +72,8 @@ async fn marcar_rango(
     if ultimo == 0 {
         return Ok(());
     }
-    sqlx::query("WITH RECURSIVE numeros(ep) AS (SELECT 1 UNION ALL SELECT ep + 1 FROM numeros WHERE ep < ?) INSERT INTO progreso(usuario_id, titulo, episodio, segundo, duracion, visto, actualizado) SELECT ?, ?, ep, 0, 0, 1, unixepoch() FROM numeros WHERE true ON CONFLICT(usuario_id, titulo, episodio) DO UPDATE SET visto = 1, actualizado = excluded.actualizado")
-        .bind(i64::from(ultimo)).bind(usuario_id).bind(titulo).execute(pool).await?;
+    sqlx::query("WITH RECURSIVE numeros(ep) AS (SELECT 1 UNION ALL SELECT ep + 1 FROM numeros WHERE ep < ?), base(valor) AS MATERIALIZED (SELECT max(unixepoch(), coalesce(max(actualizado) + 1, 0)) FROM progreso WHERE usuario_id = ? AND titulo = ?) INSERT INTO progreso(usuario_id, titulo, episodio, segundo, duracion, visto, actualizado) SELECT ?, ?, ep, 0, 0, 1, base.valor + ep - 1 FROM numeros CROSS JOIN base WHERE true ON CONFLICT(usuario_id, titulo, episodio) DO UPDATE SET visto = 1, actualizado = excluded.actualizado")
+        .bind(i64::from(ultimo)).bind(usuario_id).bind(titulo).bind(usuario_id).bind(titulo).execute(pool).await?;
     sqlx::query("DELETE FROM episodios_nuevos WHERE usuario_id = ? AND titulo = ? AND episodio BETWEEN 1 AND ?")
         .bind(usuario_id).bind(titulo).bind(i64::from(ultimo)).execute(pool).await?;
     Ok(())
@@ -102,8 +102,11 @@ pub async fn desmarcar_todo(
     usuario_id: i64,
     titulo: &str,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE progreso SET visto = 0, actualizado = unixepoch() WHERE usuario_id = ? AND titulo = ?")
-        .bind(usuario_id).bind(titulo).execute(pool).await?;
+    sqlx::query("DELETE FROM progreso WHERE usuario_id = ? AND titulo = ?")
+        .bind(usuario_id)
+        .bind(titulo)
+        .execute(pool)
+        .await?;
     Ok(())
 }
 
