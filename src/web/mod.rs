@@ -3,6 +3,7 @@ pub mod anime;
 pub mod auth;
 pub mod cuenta;
 pub mod error;
+pub mod inicio;
 
 use std::sync::Arc;
 
@@ -41,7 +42,7 @@ pub struct Estado {
 pub fn router(estado: Estado) -> Router {
     Router::new()
         .route("/salud", get(|| async { "ok" }))
-        .route("/", get(inicio))
+        .route("/", get(inicio::pagina_inicio))
         .route(
             "/configuracion-inicial",
             get(configuracion_inicial).post(crear_admin),
@@ -112,13 +113,6 @@ impl<'a> Contexto<'a> {
 }
 
 #[derive(Template)]
-#[template(path = "inicio.html")]
-struct Inicio<'a> {
-    ctx: Contexto<'a>,
-    nombre: &'a str,
-}
-
-#[derive(Template)]
 #[template(path = "entrar.html")]
 struct Entrada<'a> {
     ctx: Contexto<'a>,
@@ -134,13 +128,6 @@ struct ConfiguracionInicial<'a> {
 
 pub(crate) fn pagina<T: Template>(plantilla: T) -> Html<String> {
     Html(plantilla.render().expect("plantilla válida"))
-}
-
-async fn inicio(sesion: Sesion) -> Html<String> {
-    pagina(Inicio {
-        ctx: Contexto::sesion(&sesion),
-        nombre: &sesion.usuario.nombre,
-    })
 }
 
 async fn configuracion_inicial(State(estado): State<Estado>) -> Result<Response, AppError> {

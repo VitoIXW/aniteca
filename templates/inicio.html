@@ -1,2 +1,40 @@
 {% extends "base.html" %}
-{% block contenido %}<h1>Hola, {{ nombre }}</h1>{% endblock %}
+{% block contenido %}
+<h1>Hola, {{ nombre }}</h1>
+<form action="/buscar" method="get" class="buscador">
+  <label for="consulta">Buscar anime</label>
+  <div class="buscador-campos"><input id="consulta" name="q" type="search" placeholder="Busca un anime"><button type="submit">Buscar</button></div>
+</form>
+{% if nuevos.is_empty() && continuar.is_empty() && estrenos.is_empty() %}
+<p>Tu lista está vacía. Busca un anime para empezar.</p>
+{% endif %}
+{% if !nuevos.is_empty() %}
+<section><h2>Episodios nuevos</h2><ul class="resultados">
+{% for anime in nuevos %}
+<li class="resultado">
+{% if let Some(portada) = anime.portada %}<img src="{{ portada }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}
+<div><a href="{{ anime.url }}">{{ anime.titulo }}</a><p>{{ anime.cantidad }} episodios nuevos</p></div>
+<form method="post" action="/anime/descartar-nuevos"><input type="hidden" name="t" value="{{ anime.titulo }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><input type="hidden" name="retorno" value="inicio"><button type="submit">Descartar</button></form>
+</li>
+{% endfor %}</ul></section>
+{% endif %}
+{% if !continuar.is_empty() %}
+<section><h2>Continuar viendo</h2><ul class="resultados">
+{% for anime in continuar %}
+<li class="resultado">
+{% if let Some(portada) = anime.portada %}<img src="{{ portada }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}
+<div><a href="{{ anime.ficha_url }}">{{ anime.titulo }}</a><p>ep. {{ anime.episodio }} · {{ anime.reloj }}</p></div>
+<a class="boton boton-principal" href="{{ anime.ver_url }}">Continuar</a>
+</li>
+{% endfor %}</ul></section>
+{% endif %}
+{% if !estrenos.is_empty() %}
+<section><h2>Estrenos esperados</h2><ul class="resultados">
+{% for anime in estrenos %}
+<li class="resultado">
+{% if let Some(portada) = anime.portada %}<img src="{{ portada }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}
+<a href="{{ anime.url }}">{{ anime.titulo }}</a>
+</li>
+{% endfor %}</ul></section>
+{% endif %}
+{% endblock %}

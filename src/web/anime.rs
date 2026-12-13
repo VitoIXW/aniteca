@@ -43,6 +43,7 @@ pub struct Accion {
     valor: Option<u8>,
     ep: Option<String>,
     visto: Option<u8>,
+    retorno: Option<String>,
 }
 
 struct Resultado {
@@ -429,5 +430,10 @@ pub async fn descartar_nuevos(
 ) -> Result<Response, AppError> {
     validar_accion(&sesion, &datos)?;
     nuevos::descartar(&estado.pool, sesion.usuario.id, &datos.t).await?;
-    Ok(Redirect::to(&destino(&datos.t, None)).into_response())
+    let ruta = if datos.retorno.as_deref() == Some("inicio") {
+        "/".to_owned()
+    } else {
+        destino(&datos.t, None)
+    };
+    Ok(Redirect::to(&ruta).into_response())
 }
