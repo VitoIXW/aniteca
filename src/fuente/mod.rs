@@ -3,6 +3,7 @@ use serde::Deserialize;
 use thiserror::Error;
 
 pub mod anies;
+pub mod cache;
 pub mod falsa;
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
