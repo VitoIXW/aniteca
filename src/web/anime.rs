@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::{collections::HashSet, time::Duration};
 
 use askama::Template;
 use axum::{
@@ -169,6 +169,10 @@ pub async fn buscar(
         .q
         .trim()
         .trim_start_matches(|c: char| c == '-' || c.is_whitespace());
+    let inicio = tokio::time::Instant::now();
+    if !consulta.is_empty() && estado.config.metadatos {
+        estado.portadas.iniciar(estado.cliente.clone(), consulta);
+    }
     let titulos = if consulta.is_empty() {
         Vec::new()
     } else {
@@ -177,12 +181,33 @@ pub async fn buscar(
             Err(_) => return Ok(error_fuente(&sesion)),
         }
     };
+    let portadas = if consulta.is_empty() || !estado.config.metadatos {
+        None
+    } else {
+        let margen = Duration::from_secs(5)
+            .saturating_sub(inicio.elapsed())
+            .min(Duration::from_millis(500));
+        estado.portadas.esperar(consulta, margen).await
+    };
     let mut resultados = Vec::with_capacity(titulos.len());
     for titulo in titulos {
         let portada = animes::obtener(&estado.pool, &titulo)
             .await?
             .and_then(|anime| anime.portada)
-            .filter(|url| url.starts_with("https://"));
+            .filter(|url| url.starts_with("https://"))
+            .or_else(|| {
+                portadas.as_ref().and_then(|portadas| {
+                    portadas
+                        .iter()
+                        .find(|(nombre, _, _)| nombre == &titulo)
+                        .or_else(|| {
+                            portadas.iter().find(|(nombre, _, _)| {
+                                nombre.to_lowercase() == titulo.to_lowercase()
+                            })
+                        })
+                        .map(|(_, url, _)| url.clone())
+                })
+            });
         resultados.push(Resultado {
             url: destino(&titulo, None),
             titulo,

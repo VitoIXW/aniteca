@@ -30,6 +30,7 @@ async fn salud_responde_ok() {
             Arc::new(anies.automatica()),
         )),
         cliente: metadatos::cliente(),
+        portadas: Arc::new(aniteca::metadatos::CachePortadas::default()),
         comprobador: Comprobador::new(),
     };
     let respuesta = router(estado)

@@ -23,6 +23,7 @@ use crate::{
     comprobador::Comprobador,
     config::Config,
     fuente::cache::ConCache,
+    metadatos::CachePortadas,
     modelo::{sesiones, usuarios},
 };
 use auth::{Sesion, comprobar_csrf};
@@ -37,6 +38,7 @@ pub struct Estado {
     pub intentos: Arc<Intentos>,
     pub fuente: Arc<ConCache>,
     pub cliente: reqwest::Client,
+    pub portadas: Arc<CachePortadas>,
     pub comprobador: Comprobador,
 }
 

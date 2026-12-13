@@ -34,6 +34,19 @@ impl Fuente for Catalogo {
 }
 
 async fn app(fuente: Arc<FuenteFalsa>, catalogo: bool) -> (Router, SqlitePool, String, i64) {
+    app_config(fuente, catalogo, false, Arc::default()).await
+}
+
+async fn app_con_jkanime_fallando(fuente: Arc<FuenteFalsa>) -> (Router, SqlitePool, String, i64) {
+    app_config(fuente, false, true, Arc::default()).await
+}
+
+async fn app_config(
+    fuente: Arc<FuenteFalsa>,
+    catalogo: bool,
+    metadatos: bool,
+    portadas: Arc<aniteca::metadatos::CachePortadas>,
+) -> (Router, SqlitePool, String, i64) {
     let pool = db::en_memoria().await;
     let id = usuarios::crear(&pool, "ana", "clave-segura", false)
         .await
@@ -46,13 +59,22 @@ async fn app(fuente: Arc<FuenteFalsa>, catalogo: bool) -> (Router, SqlitePool, S
     let (token, _) = aniteca::modelo::sesiones::crear(&pool, id).await.unwrap();
     let estado = Estado {
         config: Arc::new(
-            Config::desde(|nombre| (nombre == "ANITECA_METADATOS").then(|| "false".into()))
+            Config::desde(|nombre| (nombre == "ANITECA_METADATOS").then(|| metadatos.to_string()))
                 .unwrap(),
         ),
         pool: pool.clone(),
         intentos: Arc::new(Intentos::default()),
         fuente: Arc::new(ConCache::new(origen.clone(), origen)),
-        cliente: aniteca::metadatos::cliente(),
+        cliente: if metadatos {
+            reqwest::Client::builder()
+                .proxy(reqwest::Proxy::https("http://127.0.0.1:9").unwrap())
+                .timeout(std::time::Duration::from_millis(100))
+                .build()
+                .unwrap()
+        } else {
+            aniteca::metadatos::cliente()
+        },
+        portadas,
         comprobador: Comprobador::new(),
     };
     (router(estado), pool, format!("aniteca_sesion={token}"), id)
@@ -107,6 +129,56 @@ fn csrf(html: &str) -> String {
         .next()
         .unwrap()
         .into()
+}
+
+#[tokio::test]
+async fn buscar_sin_portadas() {
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("Naruto", 2, "tv"));
+    let (app, _, cookie, _) = app(fuente, false).await;
+    let (status, html) = get(&app, "/buscar?q=Naruto", &cookie).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("/anime?t=Naruto"));
+    assert!(!html.contains("<img"));
+}
+
+#[tokio::test]
+async fn buscar_con_jkanime_fallando_muestra_resultados() {
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("Naruto", 2, "tv"));
+    let (app, _, cookie, _) = app_con_jkanime_fallando(fuente).await;
+    let (status, html) = get(&app, "/buscar?q=Naruto", &cookie).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("/anime?t=Naruto"));
+    assert!(!html.contains("<img"));
+}
+
+#[tokio::test]
+async fn buscar_prefiere_portada_guardada_y_acepta_mayusculas_distintas() {
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("Naruto", 2, "tv"));
+    let portadas = Arc::new(aniteca::metadatos::CachePortadas::default());
+    portadas.guardar(
+        "Naruto",
+        vec![(
+            "naruto".into(),
+            "https://aniteca.example/jk.jpg".into(),
+            None,
+        )],
+    );
+    let (app, pool, cookie, _) = app_config(fuente, false, true, portadas).await;
+    let (_, html) = get(&app, "/buscar?q=Naruto", &cookie).await;
+    assert!(html.contains("https://aniteca.example/jk.jpg"));
+    animes::guardar_metadatos(
+        &pool,
+        "Naruto",
+        animes::Metadatos {
+            portada: Some("https://aniteca.example/guardada.jpg".into()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let (_, html) = get(&app, "/buscar?q=Naruto", &cookie).await;
+    assert!(html.contains("https://aniteca.example/guardada.jpg"));
+    assert!(!html.contains("https://aniteca.example/jk.jpg"));
 }
 
 #[tokio::test]

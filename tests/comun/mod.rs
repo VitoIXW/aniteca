@@ -33,6 +33,7 @@ pub async fn app() -> (Router, SqlitePool) {
             Arc::new(anies.automatica()),
         )),
         cliente: metadatos::cliente(),
+        portadas: Arc::new(aniteca::metadatos::CachePortadas::default()),
         comprobador: Comprobador::new(),
     };
     (router(estado), pool)

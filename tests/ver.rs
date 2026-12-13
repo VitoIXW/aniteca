@@ -35,6 +35,7 @@ async fn app(fuente: Arc<FuenteFalsa>) -> (Router, SqlitePool, String, String, i
         intentos: Arc::new(Intentos::default()),
         fuente: Arc::new(ConCache::new(fuente.clone(), fuente)),
         cliente: aniteca::metadatos::cliente(),
+        portadas: Arc::new(aniteca::metadatos::CachePortadas::default()),
         comprobador: Comprobador::new(),
     };
     (

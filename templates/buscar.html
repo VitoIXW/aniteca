@@ -11,7 +11,7 @@
 <ul class="resultados">
 {% for resultado in resultados %}
 <li><a href="{{ resultado.url }}" class="resultado">
-{% if let Some(portada) = resultado.portada %}<img src="{{ portada }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}
+{% if let Some(portada) = resultado.portada %}<img src="{{ portada }}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.hidden=true">{% endif %}
 <span>{{ resultado.titulo }}</span><span aria-hidden="true">›</span>
 </a></li>
 {% endfor %}

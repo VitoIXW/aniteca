@@ -138,6 +138,7 @@ async fn entrar_rechaza_nombre_largo_sin_crear_intento() {
         intentos: intentos.clone(),
         fuente: Arc::new(ConCache::new(fuente.clone(), fuente)),
         cliente: aniteca::metadatos::cliente(),
+        portadas: Arc::new(aniteca::metadatos::CachePortadas::default()),
         comprobador: aniteca::comprobador::Comprobador::new(),
     });
     let respuesta = post(
@@ -297,6 +298,7 @@ async fn extractores_protegen_api_y_admin() {
             Arc::new(aniteca::fuente::falsa::FuenteFalsa::new()),
         )),
         cliente: aniteca::metadatos::cliente(),
+        portadas: Arc::new(aniteca::metadatos::CachePortadas::default()),
         comprobador: aniteca::comprobador::Comprobador::new(),
     };
     let app = Router::new()
@@ -362,6 +364,7 @@ async fn cookie_segura_segun_configuracion() {
             Arc::new(aniteca::fuente::falsa::FuenteFalsa::new()),
         )),
         cliente: aniteca::metadatos::cliente(),
+        portadas: Arc::new(aniteca::metadatos::CachePortadas::default()),
         comprobador: aniteca::comprobador::Comprobador::new(),
     };
     let respuesta = post(

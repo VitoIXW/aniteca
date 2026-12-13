@@ -51,6 +51,7 @@ async fn main() -> anyhow::Result<()> {
         intentos: Arc::new(aniteca::web::Intentos::default()),
         fuente,
         cliente: metadatos::cliente(),
+        portadas: Arc::new(metadatos::CachePortadas::default()),
         comprobador,
     };
 
