@@ -67,6 +67,24 @@ impl Config {
             .checked_mul(60)
             .context("Valor inválido para ANITECA_PAUSA_MAX: desborda segundos")?;
 
+        let max_anies = numero(&vars, "ANITECA_MAX_ANIES", 3_usize)?;
+        let max_anies_auto = numero(&vars, "ANITECA_MAX_ANIES_AUTO", 1_usize)?;
+        let timeout_seg = numero(&vars, "ANITECA_TIMEOUT_SEG", 20_u64)?;
+        let timeout_auto_seg = numero(&vars, "ANITECA_TIMEOUT_AUTO_SEG", 60_u64)?;
+        for (nombre, valor) in [
+            ("ANITECA_MAX_ANIES", max_anies as u128),
+            ("ANITECA_MAX_ANIES_AUTO", max_anies_auto as u128),
+            ("ANITECA_TIMEOUT_SEG", timeout_seg as u128),
+            ("ANITECA_TIMEOUT_AUTO_SEG", timeout_auto_seg as u128),
+        ] {
+            if valor == 0 {
+                bail!("Valor inválido para {nombre}: debe ser al menos 1");
+            }
+        }
+        if max_anies_auto > max_anies {
+            bail!("ANITECA_MAX_ANIES_AUTO debe ser menor o igual que ANITECA_MAX_ANIES");
+        }
+
         Ok(Self {
             puerto: numero(&vars, "ANITECA_PUERTO", 8080_u16)?,
             db: ruta(&vars, "ANITECA_DB", "/data/aniteca.db")?,
@@ -76,10 +94,10 @@ impl Config {
                 Duration::from_secs(pausa_min),
                 Duration::from_secs(pausa_max),
             ),
-            max_anies: numero(&vars, "ANITECA_MAX_ANIES", 3_usize)?,
-            max_anies_auto: numero(&vars, "ANITECA_MAX_ANIES_AUTO", 1_usize)?,
-            timeout: Duration::from_secs(numero(&vars, "ANITECA_TIMEOUT_SEG", 20_u64)?),
-            timeout_auto: Duration::from_secs(numero(&vars, "ANITECA_TIMEOUT_AUTO_SEG", 60_u64)?),
+            max_anies,
+            max_anies_auto,
+            timeout: Duration::from_secs(timeout_seg),
+            timeout_auto: Duration::from_secs(timeout_auto_seg),
             cookie_segura: numero(&vars, "ANITECA_COOKIE_SEGURA", false)?,
         })
     }
@@ -169,5 +187,39 @@ mod pruebas {
                 "error de {nombre}: {error}"
             );
         }
+    }
+
+    #[test]
+    fn rechaza_ceros_en_limites_y_tiempos() {
+        for nombre in [
+            "ANITECA_MAX_ANIES",
+            "ANITECA_MAX_ANIES_AUTO",
+            "ANITECA_TIMEOUT_SEG",
+            "ANITECA_TIMEOUT_AUTO_SEG",
+        ] {
+            let error = Config::desde(|clave| (clave == nombre).then(|| "0".into())).unwrap_err();
+            assert!(
+                error.to_string().contains(nombre),
+                "error de {nombre}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn rechaza_mas_automaticas_que_total() {
+        let error =
+            Config::desde(|nombre| (nombre == "ANITECA_MAX_ANIES_AUTO").then(|| "4".into()))
+                .unwrap_err();
+        assert!(error.to_string().contains("ANITECA_MAX_ANIES_AUTO"));
+    }
+
+    #[test]
+    fn construye_limites_desde_config() {
+        let config = Config::desde(|_| None).unwrap();
+        let limites = crate::fuente::anies::Limites::from(&config);
+        assert_eq!(limites.max_total, 3);
+        assert_eq!(limites.max_auto, 1);
+        assert_eq!(limites.tiempo, Duration::from_secs(20));
+        assert_eq!(limites.tiempo_auto, Duration::from_secs(60));
     }
 }
