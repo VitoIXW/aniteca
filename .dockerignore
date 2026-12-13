@@ -1,0 +1,8 @@
+target
+.git
+.github
+.superpowers
+*.db
+*.db-*
+.env
+datos

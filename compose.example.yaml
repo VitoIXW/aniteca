@@ -1,0 +1,19 @@
+services:
+  aniteca:
+    image: ghcr.io/vitoixw/aniteca:latest
+    container_name: aniteca
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./datos:/data
+    environment:
+      TZ: Europe/Madrid
+      # ANITECA_COOKIE_SEGURA: "true"   # solo si lo sirves por HTTPS
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true

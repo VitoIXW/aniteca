@@ -43,13 +43,15 @@ async fn main() -> anyhow::Result<()> {
     ));
     let direccion = format!("0.0.0.0:{}", config.puerto);
     let listener = tokio::net::TcpListener::bind(&direccion).await?;
+    let comprobador = Comprobador::new();
+    let _tarea = comprobador.lanzar(pool.clone(), fuente.clone(), config.clone());
     let estado = Estado {
         config: Arc::new(config),
         pool,
         intentos: Arc::new(aniteca::web::Intentos::default()),
         fuente,
         cliente: metadatos::cliente(),
-        comprobador: Comprobador::new(),
+        comprobador,
     };
 
     tracing::info!(%direccion, "Servidor iniciado");

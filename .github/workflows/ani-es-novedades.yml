@@ -1,0 +1,71 @@
+name: Novedades en ani-es
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  contents: read
+
+jobs:
+  comprobar:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITULO: ani-es tiene cambios nuevos
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Buscar commits nuevos en el ani-es original
+        id: novedades
+        run: |
+          set -euo pipefail
+          cd vendor/ani-es
+          # El checkout del submodulo es superficial: hace falta el historial completo.
+          if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+            git fetch --quiet --unshallow origin
+          fi
+          git remote add original https://github.com/Zhuchii/ani-es.git
+          git fetch --quiet original main
+          # Se compara con el punto donde el submodulo se separa del original.
+          base=$(git merge-base HEAD original/main)
+          nuevos=$(git log --oneline "$base..original/main")
+          if [ -z "$nuevos" ]; then
+            echo "Sin cambios nuevos en el original."
+            echo "hay=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "hay=true" >> "$GITHUB_OUTPUT"
+          {
+            echo "El repositorio original (https://github.com/Zhuchii/ani-es, rama \`main\`) tiene commits que el fork fijado en \`vendor/ani-es\` no incluye."
+            echo
+            echo "Commits nuevos desde \`$base\`:"
+            echo
+            echo '```'
+            echo "$nuevos"
+            echo '```'
+            echo
+            echo "Para actualizar:"
+            echo
+            echo '1. Incorpora los cambios en el fork (rama `json-mode-pr`) con `git merge` o `git rebase` sobre `Zhuchii/ani-es` `main`.'
+            echo '2. Aquí: `git submodule update --remote vendor/ani-es`.'
+            echo '3. Ejecuta `cargo test` y prueba la imagen con `docker build`.'
+            echo '4. Haz commit del nuevo puntero del submodulo.'
+          } > "$RUNNER_TEMP/cuerpo.md"
+
+      - name: Abrir issue o comentar en el existente
+        if: steps.novedades.outputs.hay == 'true'
+        run: |
+          set -euo pipefail
+          existente=$(gh issue list --state open --search "\"$TITULO\" in:title" \
+            --json number,title --jq "map(select(.title == \"$TITULO\")) | .[0].number // empty")
+          if [ -n "$existente" ]; then
+            gh issue comment "$existente" --body-file "$RUNNER_TEMP/cuerpo.md"
+          else
+            gh issue create --title "$TITULO" --body-file "$RUNNER_TEMP/cuerpo.md"
+          fi
