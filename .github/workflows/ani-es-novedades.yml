@@ -41,6 +41,7 @@ jobs:
             exit 0
           fi
           echo "hay=true" >> "$GITHUB_OUTPUT"
+          # shellcheck disable=SC2016 # las comillas invertidas son Markdown, no órdenes
           {
             echo "El repositorio original (https://github.com/Zhuchii/ani-es, rama \`main\`) tiene commits que el fork fijado en \`vendor/ani-es\` no incluye."
             echo

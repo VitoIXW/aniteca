@@ -1,0 +1,100 @@
+name: Imagen
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGEN: ghcr.io/${{ github.repository_owner }}/aniteca
+
+jobs:
+  construir:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - plataforma: linux/amd64
+            runner: ubuntu-24.04
+          - plataforma: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Nombre de la imagen en minúsculas
+        run: echo "IMAGEN=${IMAGEN,,}" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Construir y subir por digest
+        id: construir
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: ${{ matrix.plataforma }}
+          outputs: type=image,name=${{ env.IMAGEN }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=${{ matrix.plataforma }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.plataforma }}
+      - name: Guardar el digest
+        env:
+          DIGEST: ${{ steps.construir.outputs.digest }}
+        run: |
+          mkdir -p /tmp/digests
+          touch "/tmp/digests/${DIGEST#sha256:}"
+      - name: Nombre del artefacto
+        env:
+          PLATAFORMA: ${{ matrix.plataforma }}
+        run: echo "ARTEFACTO=digest-${PLATAFORMA//\//-}" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ARTEFACTO }}
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  unir:
+    needs: construir
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: /tmp/digests
+          pattern: digest-*
+          merge-multiple: true
+      - name: Nombre de la imagen en minúsculas
+        run: echo "IMAGEN=${IMAGEN,,}" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Etiquetas
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGEN }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,prefix=sha-
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+      - name: Crear la lista multiarquitectura
+        working-directory: /tmp/digests
+        run: |
+          etiquetas=$(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+          # shellcheck disable=SC2046,SC2086
+          docker buildx imagetools create $etiquetas $(printf "${IMAGEN}@sha256:%s " *)
+      - name: Comprobar
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: docker buildx imagetools inspect "${IMAGEN}:${VERSION}"
