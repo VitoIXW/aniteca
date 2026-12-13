@@ -15,6 +15,8 @@ const HORA: Duration = Duration::from_secs(3600);
 const SEIS_HORAS: Duration = Duration::from_secs(6 * 3600);
 const DOS_HORAS: Duration = Duration::from_secs(2 * 3600);
 const MARGEN_VIDEO: i64 = 30 * 60;
+const UMBRAL_LIMPIEZA: usize = 500;
+const TOPE_CASILLAS: usize = 2000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Origen {
@@ -30,14 +32,63 @@ struct Entrada<T> {
 type Casilla<T> = Arc<MutexAsync<Option<Entrada<T>>>>;
 
 struct Almacen<K, T> {
-    casillas: Mutex<HashMap<K, Casilla<T>>>,
+    estado: Mutex<EstadoAlmacen<K, T>>,
+}
+
+struct EstadoAlmacen<K, T> {
+    casillas: HashMap<K, (u64, Casilla<T>)>,
+    siguiente: u64,
 }
 
 impl<K, T> Default for Almacen<K, T> {
     fn default() -> Self {
         Self {
-            casillas: Mutex::new(HashMap::new()),
+            estado: Mutex::new(EstadoAlmacen {
+                casillas: HashMap::new(),
+                siguiente: 0,
+            }),
         }
+    }
+}
+
+impl<K: Eq + Hash, T> EstadoAlmacen<K, T> {
+    fn limpiar(&mut self) {
+        if self.casillas.len() < UMBRAL_LIMPIEZA {
+            return;
+        }
+        let ahora = Instant::now();
+        self.casillas.retain(|_, (_, casilla)| {
+            if Arc::strong_count(casilla) > 1 {
+                return true;
+            }
+            match casilla.try_lock() {
+                Ok(entrada) => entrada.as_ref().is_some_and(|valor| ahora < valor.hasta),
+                Err(_) => true,
+            }
+        });
+        while self.casillas.len() >= TOPE_CASILLAS {
+            let mas_antigua = self
+                .casillas
+                .values()
+                .filter(|(_, casilla)| {
+                    Arc::strong_count(casilla) == 1 && casilla.try_lock().is_ok()
+                })
+                .map(|(orden, _)| *orden)
+                .min();
+            let Some(orden) = mas_antigua else { break };
+            self.casillas.retain(|_, (actual, _)| *actual != orden);
+        }
+    }
+}
+
+#[cfg(test)]
+impl<K: Eq + Hash, T> Almacen<K, T> {
+    fn len(&self) -> usize {
+        self.estado.lock().unwrap().casillas.len()
+    }
+
+    fn contiene(&self, clave: &K) -> bool {
+        self.estado.lock().unwrap().casillas.contains_key(clave)
     }
 }
 
@@ -54,13 +105,19 @@ impl<K: Eq + Hash, T: Clone> Almacen<K, T> {
         Fut: Future<Output = Result<T, FuenteError>>,
         C: FnOnce(&T) -> Option<Instant>,
     {
-        let casilla = self
-            .casillas
-            .lock()
-            .unwrap()
-            .entry(clave)
-            .or_insert_with(|| Arc::new(MutexAsync::new(None)))
-            .clone();
+        let casilla = {
+            let mut estado = self.estado.lock().unwrap();
+            if let Some((_, casilla)) = estado.casillas.get(&clave) {
+                casilla.clone()
+            } else {
+                estado.limpiar();
+                let casilla = Arc::new(MutexAsync::new(None));
+                let orden = estado.siguiente;
+                estado.siguiente = estado.siguiente.wrapping_add(1);
+                estado.casillas.insert(clave, (orden, casilla.clone()));
+                casilla
+            }
+        };
         let mut entrada = casilla.lock().await;
         if !forzar
             && let Some(actual) = entrada
@@ -181,9 +238,15 @@ fn caducidad_video(video: &Video) -> Option<Instant> {
     let Some(caducidad) = caducidad_de_url(&video.url) else {
         return Some(ahora + DOS_HORAS);
     };
-    let unix = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs() as i64;
-    let segundos = u64::try_from(caducidad - unix - MARGEN_VIDEO).ok()?;
-    (segundos > 0).then(|| ahora + Duration::from_secs(segundos))
+    let unix = i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs()).ok()?;
+    let segundos = caducidad.checked_sub(unix)?.checked_sub(MARGEN_VIDEO)?;
+    let segundos = u64::try_from(segundos).ok()?;
+    if segundos == 0 {
+        return None;
+    }
+    ahora
+        .checked_add(Duration::from_secs(segundos))
+        .or_else(|| ahora.checked_add(DOS_HORAS))
 }
 
 #[cfg(test)]
@@ -199,7 +262,7 @@ mod pruebas {
     use async_trait::async_trait;
     use tokio::sync::Notify;
 
-    use super::{ConCache, Origen, caducidad_de_url};
+    use super::{Almacen, ConCache, Origen, caducidad_de_url};
     use crate::fuente::{Episodios, Fuente, FuenteError, Video, falsa::FuenteFalsa};
 
     fn fuentes(usuario: Arc<dyn Fuente>, auto: Arc<dyn Fuente>) -> ConCache {
@@ -220,6 +283,72 @@ mod pruebas {
     }
 
     #[tokio::test]
+    async fn elimina_busquedas_caducadas_al_crecer() {
+        tokio::time::pause();
+        let cache = fuentes(Arc::new(FuenteFalsa::new()), Arc::new(FuenteFalsa::new()));
+        for numero in 0..500 {
+            cache.buscar(&format!("consulta-{numero}")).await.unwrap();
+        }
+        assert_eq!(cache.busquedas.len(), 500);
+        tokio::time::advance(Duration::from_secs(61 * 60)).await;
+        cache.buscar("consulta-nueva").await.unwrap();
+        assert_eq!(cache.busquedas.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn no_elimina_una_peticion_en_curso() {
+        tokio::time::pause();
+        let almacen = Arc::new(Almacen::<String, String>::default());
+        let inicio = Arc::new(Notify::new());
+        let terminar = Arc::new(Notify::new());
+        let pendiente = tokio::spawn({
+            let almacen = almacen.clone();
+            let inicio = inicio.clone();
+            let terminar = terminar.clone();
+            async move {
+                almacen
+                    .consultar(
+                        "pendiente".into(),
+                        false,
+                        || async {
+                            inicio.notify_one();
+                            terminar.notified().await;
+                            Ok("terminado".into())
+                        },
+                        |_| Some(tokio::time::Instant::now() + Duration::from_secs(3600)),
+                    )
+                    .await
+            }
+        });
+        inicio.notified().await;
+        for numero in 0..501 {
+            almacen
+                .consultar(
+                    format!("clave-{numero}"),
+                    false,
+                    || async { Ok("valor".to_owned()) },
+                    |_| Some(tokio::time::Instant::now() + Duration::from_secs(3600)),
+                )
+                .await
+                .unwrap();
+        }
+        assert!(almacen.contiene(&"pendiente".to_owned()));
+        terminar.notify_one();
+        assert_eq!(pendiente.await.unwrap().unwrap(), "terminado");
+    }
+
+    #[tokio::test]
+    async fn tope_duro_expulsa_las_mas_antiguas() {
+        tokio::time::pause();
+        let cache = fuentes(Arc::new(FuenteFalsa::new()), Arc::new(FuenteFalsa::new()));
+        for numero in 0..2001 {
+            cache.buscar(&format!("consulta-{numero}")).await.unwrap();
+        }
+        assert!(cache.busquedas.len() <= 2000);
+        assert!(!cache.busquedas.contiene(&"consulta-0".to_owned()));
+    }
+
+    #[tokio::test]
     async fn cache_video_respeta_margen_de_caducidad() {
         tokio::time::pause();
         let ahora = SystemTime::now()
@@ -236,6 +365,20 @@ mod pruebas {
         tokio::time::advance(Duration::from_secs(31 * 60)).await;
         cache.video("Naruto", 1).await.unwrap();
         assert_eq!(usuario.llamadas_video(), 2);
+    }
+
+    #[tokio::test]
+    async fn caducidad_extrema_no_provoca_panico() {
+        tokio::time::pause();
+        let usuario = Arc::new(FuenteFalsa::new().con_video(
+            "Naruto",
+            1,
+            "https://h/a.m3u8?e=99999999999999999",
+        ));
+        let cache = fuentes(usuario.clone(), Arc::new(FuenteFalsa::new()));
+        cache.video("Naruto", 1).await.unwrap();
+        cache.video("Naruto", 1).await.unwrap();
+        assert_eq!(usuario.llamadas_video(), 1);
     }
 
     #[tokio::test]
