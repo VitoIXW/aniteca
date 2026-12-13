@@ -2,7 +2,7 @@ use aniteca::{
     db,
     modelo::{
         animes::{self, Metadatos},
-        nuevos, progreso, seguimiento,
+        listas, nuevos, progreso, seguimiento, usuarios as modelo_usuarios,
     },
 };
 use sqlx::SqlitePool;
@@ -45,6 +45,7 @@ async fn anime_conserva_total_anterior_y_metadatos() {
             estado: Some("En emisión".into()),
             portada: Some("/data/portada.jpg".into()),
             sinopsis: Some("Aventura".into()),
+            ..Default::default()
         },
     )
     .await
@@ -73,14 +74,16 @@ async fn seguir_y_esperar_son_independientes_por_usuario() {
         seguimiento::marca(&pool, ana, "One Piece").await.unwrap(),
         seguimiento::Marca {
             viendo: true,
-            esperando: true
+            esperando: true,
+            luego: false,
         }
     );
     assert_eq!(
         seguimiento::marca(&pool, luis, "One Piece").await.unwrap(),
         seguimiento::Marca {
             viendo: false,
-            esperando: false
+            esperando: false,
+            luego: false,
         }
     );
     assert_eq!(
@@ -102,7 +105,8 @@ async fn seguir_y_esperar_son_independientes_por_usuario() {
         seguimiento::marca(&pool, ana, "One Piece").await.unwrap(),
         seguimiento::Marca {
             viendo: false,
-            esperando: false
+            esperando: false,
+            luego: false,
         }
     );
 }
@@ -356,4 +360,159 @@ async fn guardar_desde_cero_no_desmarca_un_episodio_visto() {
         .await
         .unwrap();
     assert!(!progreso::estados(&pool, ana, "One Piece").await.unwrap()[&5].visto);
+}
+
+#[tokio::test]
+async fn luego_excluye_viendo() {
+    let pool = db::en_memoria().await;
+    let (ana, _) = usuarios(&pool).await;
+    for (titulo, esperando) in [("Serie A", false), ("Serie B", true)] {
+        seguimiento::marcar_luego(&pool, ana, titulo, true)
+            .await
+            .unwrap();
+        assert!(seguimiento::marca(&pool, ana, titulo).await.unwrap().luego);
+        if esperando {
+            seguimiento::marcar_esperando(&pool, ana, titulo, true)
+                .await
+                .unwrap();
+        } else {
+            seguimiento::marcar_viendo(&pool, ana, titulo, true)
+                .await
+                .unwrap();
+        }
+        let marca = seguimiento::marca(&pool, ana, titulo).await.unwrap();
+        assert!(marca.viendo);
+        assert!(!marca.luego);
+        assert_eq!(marca.esperando, esperando);
+    }
+}
+
+#[tokio::test]
+async fn primer_progreso_quita_luego() {
+    let pool = db::en_memoria().await;
+    let (ana, _) = usuarios(&pool).await;
+    seguimiento::marcar_luego(&pool, ana, "Serie", true)
+        .await
+        .unwrap();
+    progreso::guardar(&pool, ana, "Serie", 1, 30.0, 100.0)
+        .await
+        .unwrap();
+    let marca = seguimiento::marca(&pool, ana, "Serie").await.unwrap();
+    assert!(!marca.luego);
+    assert!(!marca.viendo);
+}
+
+#[tokio::test]
+async fn comprobador_ignora_luego() {
+    let pool = db::en_memoria().await;
+    let (ana, _) = usuarios(&pool).await;
+    seguimiento::marcar_luego(&pool, ana, "Serie", true)
+        .await
+        .unwrap();
+    assert!(
+        seguimiento::viendo_por_alguien(&pool)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        seguimiento::esperando_por_alguien(&pool)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn acento_por_defecto_y_cambio() {
+    let pool = db::en_memoria().await;
+    let (ana, _) = usuarios(&pool).await;
+    assert_eq!(
+        modelo_usuarios::acento(&pool, ana).await.unwrap(),
+        "carmesi"
+    );
+    modelo_usuarios::cambiar_acento(&pool, ana, "violeta")
+        .await
+        .unwrap();
+    assert_eq!(
+        modelo_usuarios::acento(&pool, ana).await.unwrap(),
+        "violeta"
+    );
+    assert!(
+        modelo_usuarios::cambiar_acento(&pool, ana, "negro")
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn continuar_sin_seguimiento() {
+    let pool = db::en_memoria().await;
+    let (ana, _) = usuarios(&pool).await;
+    animes::actualizar_total(&pool, "Serie A", 3, None)
+        .await
+        .unwrap();
+    animes::actualizar_total(&pool, "Serie B", 2, None)
+        .await
+        .unwrap();
+    animes::actualizar_total(&pool, "Serie C", 1, None)
+        .await
+        .unwrap();
+    progreso::guardar(&pool, ana, "Serie A", 1, 30.0, 100.0)
+        .await
+        .unwrap();
+    progreso::guardar(&pool, ana, "Serie B", 1, 95.0, 100.0)
+        .await
+        .unwrap();
+    progreso::guardar(&pool, ana, "Serie C", 1, 95.0, 100.0)
+        .await
+        .unwrap();
+    let filas = listas::continuar_viendo(&pool, ana, 10).await.unwrap();
+    assert_eq!(filas.len(), 2);
+    assert!(
+        filas
+            .iter()
+            .any(|f| f.titulo == "Serie A" && f.episodio == Some(1) && f.segundo == 30.0)
+    );
+    assert!(
+        filas
+            .iter()
+            .any(|f| f.titulo == "Serie B" && f.episodio == Some(2) && f.segundo == 0.0)
+    );
+}
+
+#[tokio::test]
+async fn historial_ordenado() {
+    let pool = db::en_memoria().await;
+    let (ana, _) = usuarios(&pool).await;
+    progreso::guardar(&pool, ana, "Primera", 1, 10.0, 100.0)
+        .await
+        .unwrap();
+    progreso::guardar(&pool, ana, "Segunda", 2, 20.0, 100.0)
+        .await
+        .unwrap();
+    let filas = listas::historial(&pool, ana, 10).await.unwrap();
+    assert_eq!(
+        filas.iter().map(|f| f.titulo.as_str()).collect::<Vec<_>>(),
+        vec!["Segunda", "Primera"]
+    );
+    assert_eq!(filas[0].episodio, Some(2));
+}
+
+#[tokio::test]
+async fn metadatos_json_invalido_es_vacio() {
+    let pool = db::en_memoria().await;
+    animes::asegurar(&pool, "Serie").await.unwrap();
+    sqlx::query("UPDATE animes SET generos = 'no json' WHERE titulo = 'Serie'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(
+        animes::obtener(&pool, "Serie")
+            .await
+            .unwrap()
+            .unwrap()
+            .generos
+            .is_empty()
+    );
 }

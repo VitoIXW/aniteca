@@ -56,6 +56,7 @@ async fn no_actualiza_metadatos_recientes() {
             portada: None,
             sinopsis: Some("Ya guardada".into()),
             estado: Some("Concluido".into()),
+            ..Default::default()
         },
     )
     .await

@@ -23,8 +23,12 @@ pub async fn guardar(
     duracion: f64,
 ) -> Result<(), sqlx::Error> {
     let visto = duracion > 0.0 && segundo / duracion >= 0.9;
-    sqlx::query("INSERT INTO progreso(usuario_id, titulo, episodio, segundo, duracion, visto, actualizado) VALUES (?, ?, ?, ?, ?, ?, max(unixepoch(), coalesce((SELECT max(actualizado) + 1 FROM progreso WHERE usuario_id = ? AND titulo = ?), 0))) ON CONFLICT(usuario_id, titulo, episodio) DO UPDATE SET segundo = excluded.segundo, duracion = excluded.duracion, visto = max(progreso.visto, excluded.visto), actualizado = excluded.actualizado")
-        .bind(usuario_id).bind(titulo).bind(i64::from(episodio)).bind(segundo).bind(duracion).bind(visto).bind(usuario_id).bind(titulo).execute(pool).await?;
+    let mut tx = pool.begin().await?;
+    sqlx::query("DELETE FROM para_ver_luego WHERE usuario_id = ? AND titulo = ? AND NOT EXISTS (SELECT 1 FROM progreso WHERE usuario_id = ? AND titulo = ?)")
+        .bind(usuario_id).bind(titulo).bind(usuario_id).bind(titulo).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO progreso(usuario_id, titulo, episodio, segundo, duracion, visto, actualizado) VALUES (?, ?, ?, ?, ?, ?, max(unixepoch(), coalesce((SELECT max(actualizado) + 1 FROM progreso WHERE usuario_id = ?), 0))) ON CONFLICT(usuario_id, titulo, episodio) DO UPDATE SET segundo = excluded.segundo, duracion = excluded.duracion, visto = max(progreso.visto, excluded.visto), actualizado = excluded.actualizado")
+        .bind(usuario_id).bind(titulo).bind(i64::from(episodio)).bind(segundo).bind(duracion).bind(visto).bind(usuario_id).execute(&mut *tx).await?;
+    tx.commit().await?;
     if visto {
         quitar_nuevo(pool, usuario_id, titulo, episodio).await?;
     }
@@ -55,8 +59,8 @@ pub async fn marcar(
     episodio: u32,
     visto: bool,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("INSERT INTO progreso(usuario_id, titulo, episodio, segundo, duracion, visto, actualizado) VALUES (?, ?, ?, 0, 0, ?, max(unixepoch(), coalesce((SELECT max(actualizado) + 1 FROM progreso WHERE usuario_id = ? AND titulo = ?), 0))) ON CONFLICT(usuario_id, titulo, episodio) DO UPDATE SET visto = excluded.visto, actualizado = excluded.actualizado")
-        .bind(usuario_id).bind(titulo).bind(i64::from(episodio)).bind(visto).bind(usuario_id).bind(titulo).execute(pool).await?;
+    sqlx::query("INSERT INTO progreso(usuario_id, titulo, episodio, segundo, duracion, visto, actualizado) VALUES (?, ?, ?, 0, 0, ?, max(unixepoch(), coalesce((SELECT max(actualizado) + 1 FROM progreso WHERE usuario_id = ?), 0))) ON CONFLICT(usuario_id, titulo, episodio) DO UPDATE SET visto = excluded.visto, actualizado = excluded.actualizado")
+        .bind(usuario_id).bind(titulo).bind(i64::from(episodio)).bind(visto).bind(usuario_id).execute(pool).await?;
     if visto {
         quitar_nuevo(pool, usuario_id, titulo, episodio).await?;
     }
@@ -72,8 +76,8 @@ async fn marcar_rango(
     if ultimo == 0 {
         return Ok(());
     }
-    sqlx::query("WITH RECURSIVE numeros(ep) AS (SELECT 1 UNION ALL SELECT ep + 1 FROM numeros WHERE ep < ?), base(valor) AS MATERIALIZED (SELECT max(unixepoch(), coalesce(max(actualizado) + 1, 0)) FROM progreso WHERE usuario_id = ? AND titulo = ?) INSERT INTO progreso(usuario_id, titulo, episodio, segundo, duracion, visto, actualizado) SELECT ?, ?, ep, 0, 0, 1, base.valor + ep - 1 FROM numeros CROSS JOIN base WHERE true ON CONFLICT(usuario_id, titulo, episodio) DO UPDATE SET visto = 1, actualizado = excluded.actualizado")
-        .bind(i64::from(ultimo)).bind(usuario_id).bind(titulo).bind(usuario_id).bind(titulo).execute(pool).await?;
+    sqlx::query("WITH RECURSIVE numeros(ep) AS (SELECT 1 UNION ALL SELECT ep + 1 FROM numeros WHERE ep < ?), base(valor) AS MATERIALIZED (SELECT max(unixepoch(), coalesce(max(actualizado) + 1, 0)) FROM progreso WHERE usuario_id = ?) INSERT INTO progreso(usuario_id, titulo, episodio, segundo, duracion, visto, actualizado) SELECT ?, ?, ep, 0, 0, 1, base.valor + ep - 1 FROM numeros CROSS JOIN base WHERE true ON CONFLICT(usuario_id, titulo, episodio) DO UPDATE SET visto = 1, actualizado = excluded.actualizado")
+        .bind(i64::from(ultimo)).bind(usuario_id).bind(usuario_id).bind(titulo).execute(pool).await?;
     sqlx::query("DELETE FROM episodios_nuevos WHERE usuario_id = ? AND titulo = ? AND episodio BETWEEN 1 AND ?")
         .bind(usuario_id).bind(titulo).bind(i64::from(ultimo)).execute(pool).await?;
     Ok(())

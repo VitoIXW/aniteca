@@ -174,6 +174,7 @@ pub async fn actualizar_si_toca(pool: &SqlitePool, cliente: &reqwest::Client, ti
             portada: ficha.portada,
             sinopsis: ficha.sinopsis,
             estado: ficha.estado,
+            ..Default::default()
         };
         if let Err(error) = animes::guardar_metadatos(pool, titulo, datos).await {
             tracing::debug!(%titulo, %error, "No se pudieron guardar los metadatos");

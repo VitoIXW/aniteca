@@ -124,6 +124,7 @@ async fn busca_y_codifica_titulos() {
             estado: None,
             portada: Some("https://aniteca.example/fate.jpg".into()),
             sinopsis: None,
+            ..Default::default()
         },
     )
     .await
@@ -438,6 +439,7 @@ async fn ficha_muestra_metadatos_guardados_y_omite_portada_insegura() {
             estado: Some("En emisión".into()),
             portada: Some("https://aniteca.example/portada.jpg".into()),
             sinopsis: Some("Aventura & amistad".into()),
+            ..Default::default()
         },
     )
     .await

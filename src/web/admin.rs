@@ -75,6 +75,9 @@ pub async fn crear(
         Err(usuarios::ErrorUsuario::ContrasenaCorta) => {
             mostrar(&estado, &sesion, "La contraseña es demasiado corta").await
         }
+        Err(usuarios::ErrorUsuario::AcentoInvalido) => {
+            mostrar(&estado, &sesion, "Acento inválido").await
+        }
         Err(usuarios::ErrorUsuario::Db(error)) => {
             tracing::error!(%error, "Error al crear usuario");
             Err(AppError(

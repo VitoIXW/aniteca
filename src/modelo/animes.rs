@@ -1,4 +1,20 @@
+use serde::{Deserialize, Serialize};
 use sqlx::{Row, SqliteConnection, SqlitePool};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Relacionado {
+    pub titulo: String,
+    pub tipo: Option<String>,
+    pub relacion: String,
+    pub portada: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Recomendado {
+    pub titulo: String,
+    pub tipo: Option<String>,
+    pub portada: Option<String>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Anime {
@@ -12,13 +28,29 @@ pub struct Anime {
     pub metadatos: Option<i64>,
     pub nuevo_desde: Option<i64>,
     pub nuevo_hasta: Option<i64>,
+    pub generos: Vec<String>,
+    pub estudio: Option<String>,
+    pub temporada: Option<String>,
+    pub relacionados: Vec<Relacionado>,
+    pub recomendados: Vec<Recomendado>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Metadatos {
     pub estado: Option<String>,
     pub portada: Option<String>,
     pub sinopsis: Option<String>,
+    pub generos: Vec<String>,
+    pub estudio: Option<String>,
+    pub temporada: Option<String>,
+    pub relacionados: Vec<Relacionado>,
+    pub recomendados: Vec<Recomendado>,
+}
+
+fn leer_json<T: serde::de::DeserializeOwned>(valor: Option<String>) -> Vec<T> {
+    valor
+        .and_then(|texto| serde_json::from_str(&texto).ok())
+        .unwrap_or_default()
 }
 
 pub async fn asegurar(pool: &SqlitePool, titulo: &str) -> Result<(), sqlx::Error> {
@@ -30,7 +62,7 @@ pub async fn asegurar(pool: &SqlitePool, titulo: &str) -> Result<(), sqlx::Error
 }
 
 pub async fn obtener(pool: &SqlitePool, titulo: &str) -> Result<Option<Anime>, sqlx::Error> {
-    let fila = sqlx::query("SELECT titulo, total, tipo, estado, portada, sinopsis, comprobado, metadatos, nuevo_desde, nuevo_hasta FROM animes WHERE titulo = ?")
+    let fila = sqlx::query("SELECT titulo, total, tipo, estado, portada, sinopsis, comprobado, metadatos, nuevo_desde, nuevo_hasta, generos, estudio, temporada, relacionados, recomendados FROM animes WHERE titulo = ?")
         .bind(titulo).fetch_optional(pool).await?;
     Ok(fila.map(|f| Anime {
         titulo: f.get("titulo"),
@@ -43,6 +75,11 @@ pub async fn obtener(pool: &SqlitePool, titulo: &str) -> Result<Option<Anime>, s
         metadatos: f.get("metadatos"),
         nuevo_desde: f.get("nuevo_desde"),
         nuevo_hasta: f.get("nuevo_hasta"),
+        generos: leer_json(f.get("generos")),
+        estudio: f.get("estudio"),
+        temporada: f.get("temporada"),
+        relacionados: leer_json(f.get("relacionados")),
+        recomendados: leer_json(f.get("recomendados")),
     }))
 }
 
@@ -104,8 +141,13 @@ pub async fn guardar_metadatos(
     datos: Metadatos,
 ) -> Result<(), sqlx::Error> {
     asegurar(pool, titulo).await?;
-    sqlx::query("UPDATE animes SET estado = ?, portada = ?, sinopsis = ?, metadatos = unixepoch() WHERE titulo = ?")
-        .bind(datos.estado).bind(datos.portada).bind(datos.sinopsis).bind(titulo).execute(pool).await?;
+    sqlx::query("UPDATE animes SET estado = ?, portada = ?, sinopsis = ?, generos = ?, estudio = ?, temporada = ?, relacionados = ?, recomendados = ?, metadatos = unixepoch() WHERE titulo = ?")
+        .bind(datos.estado).bind(datos.portada).bind(datos.sinopsis)
+        .bind(serde_json::to_string(&datos.generos).expect("géneros serializables"))
+        .bind(datos.estudio).bind(datos.temporada)
+        .bind(serde_json::to_string(&datos.relacionados).expect("relaciones serializables"))
+        .bind(serde_json::to_string(&datos.recomendados).expect("recomendaciones serializables"))
+        .bind(titulo).execute(pool).await?;
     Ok(())
 }
 

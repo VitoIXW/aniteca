@@ -23,8 +23,32 @@ pub enum ErrorUsuario {
     NombreRepetido,
     #[error("La contraseña es demasiado corta")]
     ContrasenaCorta,
+    #[error("Acento inválido")]
+    AcentoInvalido,
     #[error("Error de base de datos: {0}")]
     Db(#[from] sqlx::Error),
+}
+
+pub async fn acento(pool: &SqlitePool, id: i64) -> Result<String, sqlx::Error> {
+    sqlx::query_scalar("SELECT acento FROM usuarios WHERE id = ?")
+        .bind(id)
+        .fetch_one(pool)
+        .await
+}
+
+pub async fn cambiar_acento(pool: &SqlitePool, id: i64, clave: &str) -> Result<(), ErrorUsuario> {
+    if !matches!(
+        clave,
+        "carmesi" | "violeta" | "ambar" | "azul" | "verde" | "rosa"
+    ) {
+        return Err(ErrorUsuario::AcentoInvalido);
+    }
+    sqlx::query("UPDATE usuarios SET acento = ? WHERE id = ?")
+        .bind(clave)
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(())
 }
 
 fn validar_contrasena(contrasena: &str) -> Result<(), ErrorUsuario> {

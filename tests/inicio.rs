@@ -58,6 +58,7 @@ async fn inicio_muestra_nuevos_continuacion_y_estrenos_solo_del_usuario() {
             estado: None,
             portada: Some("https://aniteca.example/one.jpg".into()),
             sinopsis: None,
+            ..Default::default()
         },
     )
     .await
