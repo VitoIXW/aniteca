@@ -13,6 +13,7 @@ use serde_json::json;
 use super::{
     Contexto, Estado, anime,
     auth::{Sesion, comprobar_csrf},
+    error::AppError,
     pagina,
 };
 use crate::{
@@ -52,8 +53,26 @@ struct PaginaVer<'a> {
     siguiente_url: Option<String>,
 }
 
+#[derive(Template)]
+#[template(path = "error.html")]
+struct ErrorVer<'a> {
+    ctx: Contexto<'a>,
+    mensaje: &'a str,
+}
+
 fn error(estado: StatusCode, mensaje: &'static str) -> Response {
     (estado, Json(json!({"error": mensaje}))).into_response()
+}
+
+fn error_pagina(sesion: &Sesion, fallo: AppError) -> Response {
+    (
+        fallo.0,
+        pagina(ErrorVer {
+            ctx: Contexto::sesion(sesion),
+            mensaje: fallo.1,
+        }),
+    )
+        .into_response()
 }
 
 fn enlace(titulo: &str, episodio: u32) -> String {
@@ -63,10 +82,10 @@ fn enlace(titulo: &str, episodio: u32) -> String {
     )
 }
 
-async fn total(estado: &Estado, titulo: &str) -> Result<u32, Response> {
+async fn total(estado: &Estado, titulo: &str) -> Result<u32, AppError> {
     let anime = animes::obtener(&estado.pool, titulo)
         .await
-        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Error de base de datos"))?;
+        .map_err(AppError::from)?;
     if let Some(anime) = anime
         && anime.comprobado.is_some()
     {
@@ -80,12 +99,15 @@ async fn total(estado: &Estado, titulo: &str) -> Result<u32, Response> {
         chrono::Utc::now().timestamp(),
     )
     .await
-    .map_err(|_| error(StatusCode::BAD_GATEWAY, "No se pudo obtener el anime"))?;
+    .map_err(|_| AppError(StatusCode::BAD_GATEWAY, "No se pudo obtener el anime"))?;
     animes::obtener(&estado.pool, titulo)
         .await
-        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Error de base de datos"))?
+        .map_err(AppError::from)?
         .map(|anime| anime.total)
-        .ok_or_else(|| error(StatusCode::BAD_GATEWAY, "No se pudo obtener el anime"))
+        .ok_or(AppError(
+            StatusCode::BAD_GATEWAY,
+            "No se pudo obtener el anime",
+        ))
 }
 
 fn validar(titulo: &str, ep: Option<&str>, total: u32) -> Result<u32, Response> {
@@ -104,7 +126,7 @@ pub async fn pagina_ver(
     }
     let total = match total(&estado, &datos.t).await {
         Ok(total) => total,
-        Err(fallo) => return fallo,
+        Err(fallo) => return error_pagina(&sesion, fallo),
     };
     let episodio = match anime::validar_episodio(datos.ep.as_deref(), total, StatusCode::NOT_FOUND)
     {
@@ -113,7 +135,7 @@ pub async fn pagina_ver(
     };
     let estados = match progreso::estados(&estado.pool, sesion.usuario.id, &datos.t).await {
         Ok(estados) => estados,
-        Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, "Error de base de datos"),
+        Err(fallo) => return error_pagina(&sesion, AppError::from(fallo)),
     };
     let inicio = estados
         .get(&episodio)
@@ -145,7 +167,7 @@ pub async fn api_video(
     }
     let total = match total(&estado, &datos.t).await {
         Ok(total) => total,
-        Err(fallo) => return fallo,
+        Err(fallo) => return error(fallo.0, fallo.1),
     };
     let episodio = match validar(&datos.t, datos.ep.as_deref(), total) {
         Ok(episodio) => episodio,
@@ -195,7 +217,7 @@ pub async fn api_progreso(
     }
     let total = match total(&estado, &datos.titulo).await {
         Ok(total) => total,
-        Err(fallo) => return fallo,
+        Err(fallo) => return error(fallo.0, fallo.1),
     };
     if datos.episodio == 0
         || datos.episodio > total

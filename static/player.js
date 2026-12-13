@@ -13,8 +13,14 @@ document.addEventListener('DOMContentLoaded', () => {
   let reintentado = false;
   let falloFinal = false;
   let cargando = false;
+  let haEmpezado = false;
+  let ultimaPosicion = inicio;
+  let posicionPendiente = inicio;
+  let posicionReintento = inicio;
+  let esperandoMetadatos = false;
 
   function datosProgreso() {
+    if (!haEmpezado || cargando || esperandoMetadatos) return null;
     const segundo = video.ended ? video.duration : video.currentTime;
     if (!Number.isFinite(segundo) || !Number.isFinite(video.duration) || video.duration <= 0) return null;
     return JSON.stringify({titulo, episodio, segundo, duracion: video.duration, csrf});
@@ -48,6 +54,8 @@ document.addEventListener('DOMContentLoaded', () => {
       mostrarError();
     } else {
       reintentado = true;
+      // La fuente anterior puede volver a emitir timeupdate al descargarse.
+      posicionReintento = ultimaPosicion;
       cargar(true);
     }
   }
@@ -86,6 +94,8 @@ document.addEventListener('DOMContentLoaded', () => {
       const respuesta = await fetch(`/api/video?${params}`);
       if (!respuesta.ok) throw new Error('No se pudo obtener el vídeo');
       const datos = await respuesta.json();
+      posicionPendiente = nuevo ? posicionReintento : inicio;
+      esperandoMetadatos = true;
       cargando = false;
       reproducir(datos);
     } catch (_error) {
@@ -95,8 +105,18 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   video.addEventListener('loadedmetadata', () => {
-    if (inicio > 0 && inicio < video.duration) video.currentTime = inicio;
-  }, {once: true});
+    if (posicionPendiente > 0 && Number.isFinite(video.duration) && posicionPendiente < video.duration) {
+      video.currentTime = posicionPendiente;
+    }
+    posicionPendiente = 0;
+    esperandoMetadatos = false;
+  });
+  video.addEventListener('playing', () => { haEmpezado = true; });
+  video.addEventListener('timeupdate', () => {
+    if (Number.isFinite(video.currentTime) && video.currentTime >= 0) {
+      ultimaPosicion = video.currentTime;
+    }
+  });
   video.addEventListener('error', fallo);
   video.addEventListener('pause', () => guardar());
   video.addEventListener('ended', () => {

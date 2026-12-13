@@ -179,6 +179,24 @@ async fn api_video_rechaza_rango_y_devuelve_fallo_de_fuente() {
 }
 
 #[tokio::test]
+async fn ver_muestra_error_html_con_navegacion_si_falla_la_fuente() {
+    let fuente =
+        Arc::new(FuenteFalsa::new().fallar_con(FuenteError::Fallo("fallo ficticio".into())));
+    let (app, pool, cookie, _, _) = app(fuente).await;
+    sqlx::query("UPDATE animes SET comprobado = NULL WHERE titulo = 'Naruto'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (estado, tipo, cuerpo) =
+        pedir(&app, "GET", "/ver?t=Naruto&ep=5", Some(&cookie), "", None).await;
+    assert_eq!(estado, StatusCode::BAD_GATEWAY);
+    assert!(tipo.starts_with("text/html"));
+    assert!(cuerpo.contains("No se pudo obtener el anime"));
+    assert!(cuerpo.contains("<nav>"));
+    assert!(cuerpo.contains("href=\"/buscar\""));
+}
+
+#[tokio::test]
 async fn progreso_guarda_y_exige_sesion_y_csrf() {
     let (app, pool, cookie, csrf, id) = app(Arc::new(FuenteFalsa::new())).await;
     let cuerpo =

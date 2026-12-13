@@ -23,7 +23,7 @@ pub async fn guardar(
     duracion: f64,
 ) -> Result<(), sqlx::Error> {
     let visto = duracion > 0.0 && segundo / duracion >= 0.9;
-    sqlx::query("INSERT INTO progreso(usuario_id, titulo, episodio, segundo, duracion, visto, actualizado) VALUES (?, ?, ?, ?, ?, ?, max(unixepoch(), coalesce((SELECT max(actualizado) + 1 FROM progreso WHERE usuario_id = ? AND titulo = ?), 0))) ON CONFLICT(usuario_id, titulo, episodio) DO UPDATE SET segundo = excluded.segundo, duracion = excluded.duracion, visto = excluded.visto, actualizado = excluded.actualizado")
+    sqlx::query("INSERT INTO progreso(usuario_id, titulo, episodio, segundo, duracion, visto, actualizado) VALUES (?, ?, ?, ?, ?, ?, max(unixepoch(), coalesce((SELECT max(actualizado) + 1 FROM progreso WHERE usuario_id = ? AND titulo = ?), 0))) ON CONFLICT(usuario_id, titulo, episodio) DO UPDATE SET segundo = excluded.segundo, duracion = excluded.duracion, visto = max(progreso.visto, excluded.visto), actualizado = excluded.actualizado")
         .bind(usuario_id).bind(titulo).bind(i64::from(episodio)).bind(segundo).bind(duracion).bind(visto).bind(usuario_id).bind(titulo).execute(pool).await?;
     if visto {
         quitar_nuevo(pool, usuario_id, titulo, episodio).await?;
