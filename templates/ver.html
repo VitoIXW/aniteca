@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block contenido %}
+<a class="volver-ficha" href="{{ ficha_url }}"><svg class="icono" aria-hidden="true"><use href="#i-anterior"/></svg>Volver a la ficha</a>
 <div class="reproductor">
   <video id="reproductor" playsinline controls preload="metadata"{% if let Some(portada) = portada %} poster="{{ portada }}"{% endif %} data-titulo="{{ titulo }}" data-ep="{{ episodio }}" data-total="{{ total }}" data-inicio="{{ inicio }}" data-csrf="{{ ctx.csrf }}"{% if let Some(siguiente_url) = siguiente_url %} data-siguiente="{{ siguiente_url }}"{% endif %}></video>
   <div class="cargando-video" id="cargando-video">
@@ -24,7 +25,7 @@
   {% endif %}
 </div>
 <p id="error-reproductor" class="error" role="alert" hidden></p>
-<h1>{{ titulo }}</h1>
+<h1 class="titulo-ver"><a href="{{ ficha_url }}">{{ titulo }}</a></h1>
 <p class="rotulo-ep ver-ep" aria-label="Episodio {{ episodio }}"><small>EP</small> {{ episodio }}{% if total > 1 %} <small>de {{ total }}</small>{% endif %}</p>
 <div class="ver-botones">
   {% if let Some(anterior_url) = anterior_url %}<a class="boton" href="{{ anterior_url }}"><svg class="icono" aria-hidden="true"><use href="#i-anterior"/></svg>Anterior</a>{% endif %}

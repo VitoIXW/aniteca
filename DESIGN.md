@@ -82,9 +82,9 @@ interletraje mínimo -0.02em en el rótulo.
 
 ## Componentes (clase CSS → qué es)
 
-- `.barra-superior`: logotipo «ANITECA» en rótulo con el acento; en ≥ 700 px,
+- `.barra-superior`: logotipo «ANITECA» en rótulo con el acento; en ≥ 1024 px (PC),
   enlaces Inicio / Buscar / Mi lista / Cuenta y campo de búsqueda.
-- `.pestanas`: barra inferior fija en < 700 px con 4 pestañas (icono SVG +
+- `.pestanas`: barra inferior fija en < 1024 px (móvil y tablet) con 4 pestañas (icono SVG +
   texto), la activa con el icono en `--acento` y el texto en `--texto` con `aria-current="page"`; respeta
   `env(safe-area-inset-bottom)`. El `<main>` deja hueco para ella.
 - `.heroe`: portada a todo el ancho (altura 62vh en móvil, máx. 520 px; en
