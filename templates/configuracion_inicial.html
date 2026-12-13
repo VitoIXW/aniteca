@@ -1,9 +1,12 @@
+{% extends "base.html" %}
+{% block contenido %}
 <h1>Configuración inicial</h1>
 <p>Crea la cuenta administradora.</p>
-{{mensaje}}
+{% if mensaje != "" %}<p class="error">{{ mensaje }}</p>{% endif %}
 <form method="post" action="/configuracion-inicial">
 <label>Usuario<input name="nombre" required maxlength="32" autocomplete="username"></label>
 <label>Contraseña<input name="contrasena" type="password" required minlength="8" autocomplete="new-password"></label>
 <label>Repetir contraseña<input name="repetir" type="password" required minlength="8" autocomplete="new-password"></label>
 <button type="submit">Crear cuenta</button>
 </form>
+{% endblock %}

@@ -26,52 +26,87 @@ pub struct Intentos(Mutex<HashMap<String, Registro>>);
 
 struct Registro {
     fallos: u8,
+    en_curso: u8,
     desde: Instant,
     bloqueado_hasta: Option<Instant>,
 }
 
+pub struct Intento<'a> {
+    intentos: &'a Intentos,
+    clave: String,
+    resultado: Option<bool>,
+}
+
+impl Intento<'_> {
+    pub fn fallo(mut self) {
+        self.resultado = Some(false);
+    }
+    pub fn exito(mut self) {
+        self.resultado = Some(true);
+    }
+}
+
+impl Drop for Intento<'_> {
+    fn drop(&mut self) {
+        let mut mapa = self.intentos.0.lock().unwrap();
+        let Some(registro) = mapa.get_mut(&self.clave) else {
+            return;
+        };
+        registro.en_curso -= 1;
+        match self.resultado {
+            Some(false) => {
+                registro.fallos += 1;
+                if registro.fallos >= 5 {
+                    registro.bloqueado_hasta = Some(Instant::now() + Duration::from_secs(15 * 60));
+                }
+            }
+            Some(true) => {
+                registro.fallos = 0;
+                registro.desde = Instant::now();
+                registro.bloqueado_hasta = None;
+            }
+            None => {}
+        }
+        if registro.en_curso == 0 && registro.fallos == 0 {
+            mapa.remove(&self.clave);
+        }
+    }
+}
+
 impl Intentos {
-    pub fn bloqueado(&self, nombre: &str) -> bool {
+    pub fn iniciar(&self, nombre: &str) -> Option<Intento<'_>> {
         let mut mapa = self.0.lock().unwrap();
         let clave = nombre.to_lowercase();
         let ahora = Instant::now();
-        let Some(registro) = mapa.get_mut(&clave) else {
-            return false;
-        };
-        if registro.bloqueado_hasta.is_some_and(|hasta| ahora < hasta) {
-            return true;
-        }
-        if ahora.duration_since(registro.desde) >= Duration::from_secs(15 * 60)
-            || registro.bloqueado_hasta.is_some()
-        {
-            mapa.remove(&clave);
-        }
-        false
-    }
-
-    pub fn fallo(&self, nombre: &str) {
-        let mut mapa = self.0.lock().unwrap();
-        let ahora = Instant::now();
-        let registro = mapa.entry(nombre.to_lowercase()).or_insert(Registro {
+        let registro = mapa.entry(clave.clone()).or_insert(Registro {
             fallos: 0,
+            en_curso: 0,
             desde: ahora,
             bloqueado_hasta: None,
         });
-        if ahora.duration_since(registro.desde) >= Duration::from_secs(15 * 60) {
+        if registro.bloqueado_hasta.is_some_and(|hasta| ahora < hasta) {
+            return None;
+        }
+        if registro.bloqueado_hasta.is_some()
+            || (registro.en_curso == 0
+                && ahora.duration_since(registro.desde) >= Duration::from_secs(15 * 60))
+        {
             *registro = Registro {
                 fallos: 0,
+                en_curso: 0,
                 desde: ahora,
                 bloqueado_hasta: None,
             };
         }
-        registro.fallos += 1;
-        if registro.fallos >= 5 {
-            registro.bloqueado_hasta = Some(ahora + Duration::from_secs(15 * 60));
+        if registro.fallos + registro.en_curso >= 5 {
+            return None;
         }
-    }
-
-    pub fn limpiar(&self, nombre: &str) {
-        self.0.lock().unwrap().remove(&nombre.to_lowercase());
+        registro.en_curso += 1;
+        Some(Intento {
+            intentos: self,
+            clave,
+            resultado: None,
+        })
     }
 }
 
@@ -143,7 +178,16 @@ impl FromRequestParts<Estado> for Admin {
 }
 
 pub fn comprobar_csrf(sesion: &Sesion, recibido: &str) -> Result<(), AppError> {
-    if !recibido.is_empty() && recibido == sesion.csrf {
+    let esperado = sesion.csrf.as_bytes();
+    let recibido = recibido.as_bytes();
+    if esperado.len() != recibido.len() || esperado.is_empty() {
+        return Err(AppError(StatusCode::FORBIDDEN, "Token CSRF inválido"));
+    }
+    let diferencia = esperado
+        .iter()
+        .zip(recibido)
+        .fold(0_u8, |acc, (a, b)| acc | (a ^ b));
+    if diferencia == 0 {
         Ok(())
     } else {
         Err(AppError(StatusCode::FORBIDDEN, "Token CSRF inválido"))

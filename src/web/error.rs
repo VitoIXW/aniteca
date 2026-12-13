@@ -1,13 +1,30 @@
+use askama::Template;
 use axum::{
     http::StatusCode,
-    response::{Html, IntoResponse, Response},
+    response::{IntoResponse, Response},
 };
+
+use super::{Contexto, pagina};
 
 pub struct AppError(pub StatusCode, pub &'static str);
 
+#[derive(Template)]
+#[template(path = "error.html")]
+struct PaginaError<'a> {
+    ctx: Contexto<'a>,
+    mensaje: &'a str,
+}
+
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
-        (self.0, Html(format!("<!doctype html><html lang=\"es\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Error</title><h1>Error</h1><p>{}</p></html>", self.1))).into_response()
+        (
+            self.0,
+            pagina(PaginaError {
+                ctx: Contexto::anonimo(),
+                mensaje: self.1,
+            }),
+        )
+            .into_response()
     }
 }
 

@@ -1,7 +1,10 @@
+{% extends "base.html" %}
+{% block contenido %}
 <h1>Entrar</h1>
-{{mensaje}}
+{% if mensaje != "" %}<p class="error">{{ mensaje }}</p>{% endif %}
 <form method="post" action="/entrar">
 <label>Usuario<input name="nombre" required autocomplete="username"></label>
 <label>Contraseña<input name="contrasena" type="password" required autocomplete="current-password"></label>
 <button type="submit">Entrar</button>
 </form>
+{% endblock %}

@@ -3,6 +3,7 @@ pub mod error;
 
 use std::sync::Arc;
 
+use askama::Template;
 use axum::{
     Router,
     extract::{Form, State},
@@ -42,33 +43,71 @@ pub fn router(estado: Estado) -> Router {
         .with_state(estado)
 }
 
-fn pagina(contenido: String, sesion: Option<&Sesion>) -> Html<String> {
-    let nav = sesion.map_or(String::new(), |s| {
-        let usuarios = if s.usuario.es_admin { "<a href=\"/usuarios\">Usuarios</a>" } else { "" };
-        format!("<nav><a href=\"/\">Inicio</a><a href=\"/buscar\">Buscar</a><a href=\"/cuenta\">Cuenta</a>{usuarios}<form method=\"post\" action=\"/salir\"><input type=\"hidden\" name=\"csrf\" value=\"{}\"><button type=\"submit\">Salir</button></form></nav>", s.csrf)
-    });
-    Html(
-        include_str!("../../templates/base.html")
-            .replace("{{nav}}", &nav)
-            .replace("{{contenido}}", &contenido),
-    )
+#[derive(Clone, Copy)]
+pub(crate) struct Contexto<'a> {
+    pub autenticado: bool,
+    pub es_admin: bool,
+    pub csrf: &'a str,
+}
+
+impl<'a> Contexto<'a> {
+    pub fn anonimo() -> Self {
+        Self {
+            autenticado: false,
+            es_admin: false,
+            csrf: "",
+        }
+    }
+
+    pub fn sesion(sesion: &'a Sesion) -> Self {
+        Self {
+            autenticado: true,
+            es_admin: sesion.usuario.es_admin,
+            csrf: &sesion.csrf,
+        }
+    }
+}
+
+#[derive(Template)]
+#[template(path = "inicio.html")]
+struct Inicio<'a> {
+    ctx: Contexto<'a>,
+    nombre: &'a str,
+}
+
+#[derive(Template)]
+#[template(path = "entrar.html")]
+struct Entrada<'a> {
+    ctx: Contexto<'a>,
+    mensaje: &'a str,
+}
+
+#[derive(Template)]
+#[template(path = "configuracion_inicial.html")]
+struct ConfiguracionInicial<'a> {
+    ctx: Contexto<'a>,
+    mensaje: &'a str,
+}
+
+pub(crate) fn pagina<T: Template>(plantilla: T) -> Html<String> {
+    Html(plantilla.render().expect("plantilla válida"))
 }
 
 async fn inicio(sesion: Sesion) -> Html<String> {
-    pagina(
-        format!("<h1>Hola, {}</h1>", sesion.usuario.nombre),
-        Some(&sesion),
-    )
+    pagina(Inicio {
+        ctx: Contexto::sesion(&sesion),
+        nombre: &sesion.usuario.nombre,
+    })
 }
 
 async fn configuracion_inicial(State(estado): State<Estado>) -> Result<Response, AppError> {
     if usuarios::hay_usuarios(&estado.pool).await? {
         return Ok(Redirect::to("/entrar").into_response());
     }
-    Ok(pagina(
-        include_str!("../../templates/configuracion_inicial.html").replace("{{mensaje}}", ""),
-        None,
-    )
+    Ok(pagina(ConfiguracionInicial {
+        ctx: Contexto::anonimo(),
+        mensaje: "",
+    })
     .into_response())
 }
 
@@ -90,13 +129,10 @@ async fn crear_admin(
         ));
     }
     if datos.contrasena != datos.repetir {
-        return Ok(pagina(
-            include_str!("../../templates/configuracion_inicial.html").replace(
-                "{{mensaje}}",
-                "<p class=\"error\">Las contraseñas no coinciden</p>",
-            ),
-            None,
-        )
+        return Ok(pagina(ConfiguracionInicial {
+            ctx: Contexto::anonimo(),
+            mensaje: "Las contraseñas no coinciden",
+        })
         .into_response());
     }
     let id = usuarios::crear_admin_inicial(&estado.pool, &datos.nombre, &datos.contrasena)
@@ -118,10 +154,10 @@ async fn pagina_entrar(State(estado): State<Estado>) -> Result<Response, AppErro
     if !usuarios::hay_usuarios(&estado.pool).await? {
         return Ok(Redirect::to("/configuracion-inicial").into_response());
     }
-    Ok(pagina(
-        include_str!("../../templates/entrar.html").replace("{{mensaje}}", ""),
-        None,
-    )
+    Ok(pagina(Entrada {
+        ctx: Contexto::anonimo(),
+        mensaje: "",
+    })
     .into_response())
 }
 
@@ -135,25 +171,22 @@ async fn entrar(
     State(estado): State<Estado>,
     Form(datos): Form<Credenciales>,
 ) -> Result<Response, AppError> {
-    if estado.intentos.bloqueado(&datos.nombre) {
+    let Some(intento) = estado.intentos.iniciar(&datos.nombre) else {
         return Err(AppError(
             StatusCode::TOO_MANY_REQUESTS,
             "Demasiados intentos. Espera 15 minutos.",
         ));
-    }
+    };
     let usuario = usuarios::verificar(&estado.pool, &datos.nombre, &datos.contrasena).await?;
     let Some(usuario) = usuario else {
-        estado.intentos.fallo(&datos.nombre);
-        return Ok(pagina(
-            include_str!("../../templates/entrar.html").replace(
-                "{{mensaje}}",
-                "<p class=\"error\">Usuario o contraseña incorrectos</p>",
-            ),
-            None,
-        )
+        intento.fallo();
+        return Ok(pagina(Entrada {
+            ctx: Contexto::anonimo(),
+            mensaje: "Usuario o contraseña incorrectos",
+        })
         .into_response());
     };
-    estado.intentos.limpiar(&datos.nombre);
+    intento.exito();
     let (token, _) = sesiones::crear(&estado.pool, usuario.id).await?;
     Ok(respuesta_con_cookie(
         Redirect::to("/").into_response(),

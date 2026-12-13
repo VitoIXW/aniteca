@@ -311,3 +311,55 @@ async fn cookie_segura_segun_configuracion() {
     assert!(cookie.contains("Max-Age=7776000"));
     assert!(cookie.contains("Path=/"));
 }
+
+#[tokio::test]
+async fn error_escapa_texto_html() {
+    use aniteca::web::error::AppError;
+    use axum::response::IntoResponse;
+    let respuesta = AppError(StatusCode::BAD_REQUEST, "<script>alert(1)</script>").into_response();
+    let cuerpo = respuesta.into_body().collect().await.unwrap().to_bytes();
+    let html = String::from_utf8(cuerpo.to_vec()).unwrap();
+    assert!(
+        html.contains("&#60;script&#62;alert(1)&#60;/script&#62;"),
+        "{html}"
+    );
+    assert!(!html.contains("<script>"));
+}
+
+#[tokio::test]
+async fn intentos_paralelos_no_superan_cinco_verificaciones() {
+    let (app, pool) = comun::app().await;
+    usuarios::crear(&pool, "ana", "clave-segura", false)
+        .await
+        .unwrap();
+    let (a, b, c, d, e, f) = tokio::join!(
+        post(&app, "/entrar", "nombre=ana&contrasena=incorrecta", None),
+        post(&app, "/entrar", "nombre=ana&contrasena=incorrecta", None),
+        post(&app, "/entrar", "nombre=ana&contrasena=incorrecta", None),
+        post(&app, "/entrar", "nombre=ana&contrasena=incorrecta", None),
+        post(&app, "/entrar", "nombre=ana&contrasena=incorrecta", None),
+        post(&app, "/entrar", "nombre=ana&contrasena=incorrecta", None),
+    );
+    let estados = [
+        a.status(),
+        b.status(),
+        c.status(),
+        d.status(),
+        e.status(),
+        f.status(),
+    ];
+    assert_eq!(
+        estados
+            .iter()
+            .filter(|&&estado| estado == StatusCode::OK)
+            .count(),
+        5
+    );
+    assert_eq!(
+        estados
+            .iter()
+            .filter(|&&estado| estado == StatusCode::TOO_MANY_REQUESTS)
+            .count(),
+        1
+    );
+}
