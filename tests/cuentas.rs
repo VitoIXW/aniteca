@@ -42,6 +42,86 @@ async fn texto(respuesta: Response) -> String {
 }
 
 #[tokio::test]
+async fn cambiar_acento_cambia_variable() {
+    let (app, pool) = comun::app().await;
+    usuarios::crear(&pool, "ana", "clave-segura", false)
+        .await
+        .unwrap();
+    let cookie = comun::entrar(&app, "ana", "clave-segura").await;
+    let cuenta = comun::html(&app, "/cuenta", Some(&cookie)).await.1;
+    let csrf = comun::csrf_de(&cuenta);
+    assert!(cuenta.contains("name=\"acento\""));
+    let respuesta = post(
+        &app,
+        "/cuenta/acento",
+        &format!("csrf={csrf}&acento=violeta"),
+        &cookie,
+    )
+    .await;
+    assert_eq!(respuesta.status(), StatusCode::SEE_OTHER);
+    assert_eq!(respuesta.headers()[header::LOCATION], "/cuenta");
+    let cuenta = comun::html(&app, "/cuenta", Some(&cookie)).await.1;
+    assert!(cuenta.contains("--acento: #8b5cf6"));
+    assert!(cuenta.contains("value=\"violeta\" checked"));
+}
+
+#[tokio::test]
+async fn acento_invalido_400() {
+    let (app, pool) = comun::app().await;
+    usuarios::crear(&pool, "ana", "clave-segura", false)
+        .await
+        .unwrap();
+    let cookie = comun::entrar(&app, "ana", "clave-segura").await;
+    let csrf = comun::csrf_de(&comun::html(&app, "/cuenta", Some(&cookie)).await.1);
+    let respuesta = post(
+        &app,
+        "/cuenta/acento",
+        &format!("csrf={csrf}&acento=desconocido"),
+        &cookie,
+    )
+    .await;
+    assert_eq!(respuesta.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(usuarios::acento(&pool, 1).await.unwrap(), "carmesi");
+}
+
+#[tokio::test]
+async fn acento_sin_csrf_403() {
+    let (app, pool) = comun::app().await;
+    usuarios::crear(&pool, "ana", "clave-segura", false)
+        .await
+        .unwrap();
+    let cookie = comun::entrar(&app, "ana", "clave-segura").await;
+    assert_eq!(
+        post(&app, "/cuenta/acento", "acento=violeta", &cookie)
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+}
+
+#[tokio::test]
+async fn cuenta_admin_enlaza_usuarios() {
+    let (app, pool) = comun::app().await;
+    usuarios::crear(&pool, "admin", "clave-segura", true)
+        .await
+        .unwrap();
+    let cookie = comun::entrar(&app, "admin", "clave-segura").await;
+    let cuenta = comun::html(&app, "/cuenta", Some(&cookie)).await.1;
+    assert!(cuenta.contains("href=\"/admin/usuarios\">Usuarios</a>"));
+}
+
+#[tokio::test]
+async fn cuenta_no_admin_sin_usuarios() {
+    let (app, pool) = comun::app().await;
+    usuarios::crear(&pool, "ana", "clave-segura", false)
+        .await
+        .unwrap();
+    let cookie = comun::entrar(&app, "ana", "clave-segura").await;
+    let cuenta = comun::html(&app, "/cuenta", Some(&cookie)).await.1;
+    assert!(!cuenta.contains("href=\"/admin/usuarios\""));
+}
+
+#[tokio::test]
 async fn cuenta_y_admin_rechazan_post_sin_csrf_y_usuario_no_admin() {
     let (app, pool) = comun::app().await;
     usuarios::crear(&pool, "admin", "clave-segura", true)

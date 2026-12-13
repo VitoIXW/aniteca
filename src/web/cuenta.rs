@@ -20,7 +20,48 @@ struct Cuenta<'a> {
     ctx: Contexto<'a>,
     nombre: &'a str,
     mensaje: &'a str,
+    acento_actual: &'a str,
+    muestras: &'static [Muestra; 6],
 }
+
+struct Muestra {
+    clave: &'static str,
+    color: &'static str,
+    nombre: &'static str,
+}
+
+const MUESTRAS: [Muestra; 6] = [
+    Muestra {
+        clave: "carmesi",
+        color: "#e11d48",
+        nombre: "Carmesí",
+    },
+    Muestra {
+        clave: "violeta",
+        color: "#8b5cf6",
+        nombre: "Violeta",
+    },
+    Muestra {
+        clave: "ambar",
+        color: "#f59e0b",
+        nombre: "Ámbar",
+    },
+    Muestra {
+        clave: "azul",
+        color: "#3b82f6",
+        nombre: "Azul",
+    },
+    Muestra {
+        clave: "verde",
+        color: "#10b981",
+        nombre: "Verde",
+    },
+    Muestra {
+        clave: "rosa",
+        color: "#ec4899",
+        nombre: "Rosa",
+    },
+];
 
 pub async fn pagina_cuenta(sesion: Sesion) -> Response {
     mostrar(&sesion, "")
@@ -31,8 +72,43 @@ fn mostrar(sesion: &Sesion, mensaje: &str) -> Response {
         ctx: Contexto::sesion(sesion).en("cuenta"),
         nombre: &sesion.usuario.nombre,
         mensaje,
+        acento_actual: &sesion.acento,
+        muestras: &MUESTRAS,
     })
     .into_response()
+}
+
+#[derive(Deserialize)]
+pub struct CambioAcento {
+    #[serde(default)]
+    csrf: String,
+    acento: String,
+}
+
+pub async fn cambiar_acento(
+    State(estado): State<Estado>,
+    sesion: Sesion,
+    cabeceras: HeaderMap,
+    Form(datos): Form<CambioAcento>,
+) -> Result<Response, AppError> {
+    let csrf = cabeceras
+        .get("X-CSRF-Token")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or(&datos.csrf);
+    comprobar_csrf(&sesion, csrf)?;
+    match usuarios::cambiar_acento(&estado.pool, sesion.usuario.id, &datos.acento).await {
+        Ok(()) => Ok(Redirect::to("/cuenta").into_response()),
+        Err(usuarios::ErrorUsuario::AcentoInvalido) => {
+            Err(AppError(StatusCode::BAD_REQUEST, "Color no válido"))
+        }
+        Err(error) => {
+            tracing::error!(%error, "Error al cambiar el color");
+            Err(AppError(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Error al cambiar el color",
+            ))
+        }
+    }
 }
 
 #[derive(Deserialize)]

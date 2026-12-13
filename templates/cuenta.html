@@ -2,15 +2,38 @@
 {% block contenido %}
 <h1>Cuenta de {{ nombre }}</h1>
 {% if !mensaje.is_empty() %}<p class="error">{{ mensaje }}</p>{% endif %}
-<form method="post" action="/cuenta/contrasena">
+<section class="seccion" aria-labelledby="titulo-color">
+<h2 id="titulo-color">Color</h2>
+<form class="formulario" method="post" action="/cuenta/acento">
+<input type="hidden" name="csrf" value="{{ ctx.csrf }}">
+<fieldset class="muestras">
+<legend class="solo-lector">Color de acento</legend>
+{% for muestra in muestras %}
+<label class="opcion-muestra">
+<input type="radio" name="acento" value="{{ muestra.clave }}"{% if muestra.clave == acento_actual %} checked{% endif %}>
+<span class="muestra" style="--color: {{ muestra.color }}" aria-hidden="true"></span>
+{{ muestra.nombre }}
+</label>
+{% endfor %}
+</fieldset>
+<button type="submit" class="boton-acento">Guardar color</button>
+</form>
+</section>
+<section class="seccion" aria-labelledby="titulo-contrasena">
+<h2 id="titulo-contrasena">Contraseña</h2>
+<form class="formulario" method="post" action="/cuenta/contrasena">
 <input type="hidden" name="csrf" value="{{ ctx.csrf }}">
 <label>Contraseña actual <input type="password" name="actual" required></label>
 <label>Contraseña nueva <input type="password" name="nueva" minlength="8" required></label>
 <label>Repetir contraseña nueva <input type="password" name="repetir" minlength="8" required></label>
-<button type="submit">Cambiar contraseña</button>
+<button type="submit" class="boton">Cambiar contraseña</button>
 </form>
+</section>
+<section class="seccion" aria-labelledby="titulo-sesion">
+<h2 id="titulo-sesion">Sesión</h2>
 <div class="acciones-cuenta">
 {% if ctx.es_admin %}<a class="boton" href="/admin/usuarios">Usuarios</a>{% endif %}
-<form method="post" action="/salir"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><button type="submit" class="boton">Salir</button></form>
+<form class="formulario" method="post" action="/salir"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><button type="submit" class="boton">Salir</button></form>
 </div>
+</section>
 {% endblock %}

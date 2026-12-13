@@ -53,6 +53,7 @@ pub fn router(estado: Estado) -> Router {
         .route("/entrar", get(pagina_entrar).post(entrar))
         .route("/salir", post(salir))
         .route("/cuenta", get(cuenta::pagina_cuenta))
+        .route("/cuenta/acento", post(cuenta::cambiar_acento))
         .route("/cuenta/contrasena", post(cuenta::cambiar))
         .route("/buscar", get(anime::buscar))
         .route("/anime", get(anime::ficha))

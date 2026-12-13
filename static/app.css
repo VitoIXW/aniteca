@@ -357,6 +357,15 @@ a.chip:hover { background: var(--superficie-3); }
 .pagina-estrecha h1 { font-size: 2.75rem; }
 .pagina-estrecha .intro { color: var(--texto-2); }
 .acciones-cuenta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 32px; }
+.muestras { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; border: 0; padding: 0; min-width: 0; }
+.opcion-muestra { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 64px; gap: 8px; color: var(--texto); cursor: pointer; }
+.opcion-muestra input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.muestra { display: block; width: 40px; height: 40px; border-radius: 50%; background: var(--color); }
+.opcion-muestra input:checked + .muestra { outline: 3px solid var(--color); outline-offset: 3px; }
+.opcion-muestra input:focus-visible + .muestra { outline: 3px solid var(--acento); outline-offset: 5px; }
+.lista-usuarios { list-style: none; display: grid; gap: 16px; max-width: 28rem; padding: 0; }
+.lista-usuarios li { display: grid; gap: 12px; padding: 16px; background: var(--superficie); border: 1px solid var(--borde); border-radius: 12px; }
+.texto-secundario { color: var(--texto-2); }
 
 video#reproductor { display: block; width: 100%; background: #000; border-radius: var(--radio-boton); }
 
