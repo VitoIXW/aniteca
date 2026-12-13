@@ -1,10 +1,13 @@
 {% extends "base.html" %}
 {% block contenido %}
+<div class="pagina-estrecha">
 <h1>Entrar</h1>
-{% if mensaje != "" %}<p class="error">{{ mensaje }}</p>{% endif %}
-<form method="post" action="/entrar">
-<label>Usuario<input name="nombre" required autocomplete="username"></label>
+<p class="intro">Tu anime, con subtítulos en español, en casa.</p>
+{% if mensaje != "" %}<p class="error" role="alert">{{ mensaje }}</p>{% endif %}
+<form class="formulario" method="post" action="/entrar">
+<label>Usuario<input name="nombre" required autocomplete="username" autocapitalize="none"></label>
 <label>Contraseña<input name="contrasena" type="password" required autocomplete="current-password"></label>
-<button type="submit">Entrar</button>
+<button type="submit" class="boton-acento">Entrar</button>
 </form>
+</div>
 {% endblock %}

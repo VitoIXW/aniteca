@@ -136,7 +136,7 @@ pub async fn pagina_inicio(
         .collect();
 
     Ok(pagina(PaginaInicio {
-        ctx: Contexto::sesion(&sesion),
+        ctx: Contexto::sesion(&sesion).en("inicio"),
         nombre: &sesion.usuario.nombre,
         nuevos,
         continuar,

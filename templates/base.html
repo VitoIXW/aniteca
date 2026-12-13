@@ -1,19 +1,62 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" style="--acento: {{ ctx.acento }}; --sobre-acento: {{ ctx.sobre_acento }}">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0b0b0f">
 <title>Aniteca</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%227%22 fill=%22%230b0b0f%22/%3E%3Cpath d=%22M12 9v14l11-7z%22 fill=%22%23e11d48%22/%3E%3C/svg%3E">
+<link rel="preload" href="/static/fuentes/sofia-sans-extra-condensed-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/app.css">
 <script src="/static/anime.js" defer></script>
 </head>
-<body>
+<body class="{% if ctx.autenticado %}con-sesion{% else %}sin-sesion{% endif %}">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+<defs>
+<symbol id="i-inicio" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+<symbol id="i-buscar" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+<symbol id="i-lista" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="9" rx="1.5"/><rect x="3" y="15" width="7" height="6" rx="1.5"/><rect x="14" y="15" width="7" height="6" rx="1.5"/></symbol>
+<symbol id="i-cuenta" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+<symbol id="i-reproducir" viewBox="0 0 24 24"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-viendo" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></symbol>
+<symbol id="i-esperando" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></symbol>
+<symbol id="i-luego" viewBox="0 0 24 24"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z"/></symbol>
+<symbol id="i-visto" viewBox="0 0 24 24"><path d="m4 12.5 5 5L20 6.5"/></symbol>
+<symbol id="i-mas" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-anterior" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+<symbol id="i-siguiente" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></symbol>
+</defs>
+</svg>
 <div id="cargando" role="status" aria-live="polite" hidden>Cargando…</div>
 {% if ctx.autenticado %}
-<nav><a href="/">Inicio</a><a href="/buscar">Buscar</a><a href="/cuenta">Cuenta</a>{% if ctx.es_admin %}<a href="/admin/usuarios">Usuarios</a>{% endif %}<form method="post" action="/salir"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><button type="submit">Salir</button></form></nav>
+<header class="barra-superior">
+<a class="logotipo" href="/">Aniteca</a>
+<nav class="navegacion-principal" aria-label="Principal">
+<a href="/"{% if ctx.seccion == "inicio" %} aria-current="page"{% endif %}>Inicio</a>
+<a href="/buscar"{% if ctx.seccion == "buscar" %} aria-current="page"{% endif %}>Buscar</a>
+<a href="/lista"{% if ctx.seccion == "lista" %} aria-current="page"{% endif %}>Mi lista</a>
+<a href="/cuenta"{% if ctx.seccion == "cuenta" %} aria-current="page"{% endif %}>Cuenta</a>
+</nav>
+<form class="busqueda-superior" action="/buscar" method="get" role="search">
+<label class="solo-lector" for="busqueda-superior">Buscar anime</label>
+<svg class="icono" aria-hidden="true"><use href="#i-buscar"/></svg>
+<input id="busqueda-superior" name="q" type="search" placeholder="Buscar anime" autocomplete="off">
+</form>
+</header>
+{% else %}
+<header class="barra-superior"><span class="logotipo">Aniteca</span></header>
 {% endif %}
 <main>{% block contenido %}{% endblock %}</main>
-<footer><a href="/static/LICENSE-hls.js.txt">Licencia de hls.js</a></footer>
+{% if ctx.autenticado %}
+<nav class="pestanas" aria-label="Pestañas">
+<a href="/"{% if ctx.seccion == "inicio" %} aria-current="page"{% endif %}><svg class="icono" aria-hidden="true"><use href="#i-inicio"/></svg><span>Inicio</span></a>
+<a href="/buscar"{% if ctx.seccion == "buscar" %} aria-current="page"{% endif %}><svg class="icono" aria-hidden="true"><use href="#i-buscar"/></svg><span>Buscar</span></a>
+<a href="/lista"{% if ctx.seccion == "lista" %} aria-current="page"{% endif %}><svg class="icono" aria-hidden="true"><use href="#i-lista"/></svg><span>Mi lista</span></a>
+<a href="/cuenta"{% if ctx.seccion == "cuenta" %} aria-current="page"{% endif %}><svg class="icono" aria-hidden="true"><use href="#i-cuenta"/></svg><span>Cuenta</span></a>
+</nav>
+{% endif %}
+<footer class="pie"><a href="/static/LICENSE-hls.js.txt">Licencia de hls.js</a> · <a href="/static/fuentes/OFL-sofia-sans.txt">Licencia de Sofia Sans</a></footer>
 </body>
 </html>

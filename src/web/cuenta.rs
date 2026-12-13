@@ -28,7 +28,7 @@ pub async fn pagina_cuenta(sesion: Sesion) -> Response {
 
 fn mostrar(sesion: &Sesion, mensaje: &str) -> Response {
     pagina(Cuenta {
-        ctx: Contexto::sesion(sesion),
+        ctx: Contexto::sesion(sesion).en("cuenta"),
         nombre: &sesion.usuario.nombre,
         mensaje,
     })

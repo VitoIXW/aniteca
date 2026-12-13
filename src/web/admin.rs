@@ -25,7 +25,7 @@ struct Usuarios<'a> {
 async fn mostrar(estado: &Estado, sesion: &Sesion, mensaje: &str) -> Result<Response, AppError> {
     let usuarios = usuarios::listar(&estado.pool).await?;
     Ok(pagina(Usuarios {
-        ctx: Contexto::sesion(sesion),
+        ctx: Contexto::sesion(sesion).en("cuenta"),
         usuarios,
         mensaje,
     })

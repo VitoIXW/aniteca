@@ -106,6 +106,43 @@ pub fn router(estado: Estado) -> Router {
             }),
         )
         .route(
+            "/static/fuentes/sofia-sans-extra-condensed-latin.woff2",
+            get(|| async {
+                (
+                    [
+                        (header::CONTENT_TYPE, "font/woff2"),
+                        (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+                    ],
+                    include_bytes!("../../static/fuentes/sofia-sans-extra-condensed-latin.woff2")
+                        .as_slice(),
+                )
+            }),
+        )
+        .route(
+            "/static/fuentes/sofia-sans-extra-condensed-latin-ext.woff2",
+            get(|| async {
+                (
+                    [
+                        (header::CONTENT_TYPE, "font/woff2"),
+                        (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+                    ],
+                    include_bytes!(
+                        "../../static/fuentes/sofia-sans-extra-condensed-latin-ext.woff2"
+                    )
+                    .as_slice(),
+                )
+            }),
+        )
+        .route(
+            "/static/fuentes/OFL-sofia-sans.txt",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+                    include_bytes!("../../static/fuentes/OFL-sofia-sans.txt").as_slice(),
+                )
+            }),
+        )
+        .route(
             "/static/LICENSE-hls.js.txt",
             get(|| async {
                 (
@@ -128,6 +165,11 @@ pub(crate) struct Contexto<'a> {
     pub autenticado: bool,
     pub es_admin: bool,
     pub csrf: &'a str,
+    /// Color de acento (hex) y color del texto sobre él.
+    pub acento: &'static str,
+    pub sobre_acento: &'static str,
+    /// Sección activa de la navegación: inicio, buscar, lista, cuenta o vacío.
+    pub seccion: &'static str,
 }
 
 impl<'a> Contexto<'a> {
@@ -136,6 +178,9 @@ impl<'a> Contexto<'a> {
             autenticado: false,
             es_admin: false,
             csrf: "",
+            acento: usuarios::ACENTOS[0].1,
+            sobre_acento: usuarios::ACENTOS[0].2,
+            seccion: "",
         }
     }
 
@@ -144,7 +189,16 @@ impl<'a> Contexto<'a> {
             autenticado: true,
             es_admin: sesion.usuario.es_admin,
             csrf: &sesion.csrf,
+            acento: usuarios::colores_acento(&sesion.acento).0,
+            sobre_acento: usuarios::colores_acento(&sesion.acento).1,
+            seccion: "",
         }
+    }
+
+    /// Marca la sección activa de la navegación.
+    pub fn en(mut self, seccion: &'static str) -> Self {
+        self.seccion = seccion;
+        self
     }
 }
 

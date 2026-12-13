@@ -165,9 +165,9 @@ async fn salir_exige_csrf_y_revoca_cookie() {
         .unwrap();
     let cookie = comun::entrar(&app, "ana", "clave-segura").await;
     let otra = comun::entrar(&app, "luis", "clave-segura").await;
-    let (_, html) = comun::html(&app, "/", Some(&cookie)).await;
+    let (_, html) = comun::html(&app, "/cuenta", Some(&cookie)).await;
     let csrf = comun::csrf_de(&html);
-    let (_, otro_html) = comun::html(&app, "/", Some(&otra)).await;
+    let (_, otro_html) = comun::html(&app, "/cuenta", Some(&otra)).await;
     let otro_csrf = comun::csrf_de(&otro_html);
     assert_eq!(
         post(&app, "/salir", "", Some(&cookie)).await.status(),

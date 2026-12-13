@@ -215,7 +215,7 @@ pub async fn buscar(
         });
     }
     Ok(pagina(PaginaBuscar {
-        ctx: Contexto::sesion(&sesion),
+        ctx: Contexto::sesion(&sesion).en("buscar"),
         consulta,
         resultados,
     })

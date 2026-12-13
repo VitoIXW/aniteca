@@ -231,7 +231,7 @@ async fn rutas_con_titulo_que_empieza_por_guion_devuelven_400() {
             "{ruta}"
         );
     }
-    let csrf = csrf(&get(&app, "/", &cookie).await.1);
+    let csrf = csrf(&get(&app, "/cuenta", &cookie).await.1);
     assert_eq!(
         post(
             &app,

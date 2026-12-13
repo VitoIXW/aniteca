@@ -1,2 +1,8 @@
 {% extends "base.html" %}
-{% block contenido %}<h1>Error</h1><p>{{ mensaje }}</p>{% endblock %}
+{% block contenido %}
+<div class="vacio">
+<h1>Algo ha fallado</h1>
+<p>{{ mensaje }}</p>
+<a class="boton boton-principal" href="/">Volver al inicio</a>
+</div>
+{% endblock %}

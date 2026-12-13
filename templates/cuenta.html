@@ -9,4 +9,8 @@
 <label>Repetir contraseña nueva <input type="password" name="repetir" minlength="8" required></label>
 <button type="submit">Cambiar contraseña</button>
 </form>
+<div class="acciones-cuenta">
+{% if ctx.es_admin %}<a class="boton" href="/admin/usuarios">Usuarios</a>{% endif %}
+<form method="post" action="/salir"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><button type="submit" class="boton">Salir</button></form>
+</div>
 {% endblock %}

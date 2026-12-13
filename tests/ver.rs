@@ -193,7 +193,7 @@ async fn ver_muestra_error_html_con_navegacion_si_falla_la_fuente() {
     assert_eq!(estado, StatusCode::BAD_GATEWAY);
     assert!(tipo.starts_with("text/html"));
     assert!(cuerpo.contains("No se pudo obtener el anime"));
-    assert!(cuerpo.contains("<nav>"));
+    assert!(cuerpo.contains("class=\"pestanas\""));
     assert!(cuerpo.contains("href=\"/buscar\""));
 }
 

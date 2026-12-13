@@ -13,12 +13,17 @@ use axum::{
 use serde_json::json;
 
 use super::{Estado, error::AppError};
-use crate::modelo::{sesiones, usuarios::Usuario};
+use crate::modelo::{
+    sesiones,
+    usuarios::{self, Usuario},
+};
 
 #[derive(Clone)]
 pub struct Sesion {
     pub usuario: Usuario,
     pub csrf: String,
+    /// Clave del color de acento del usuario.
+    pub acento: String,
 }
 
 pub struct Admin(pub Sesion);
@@ -144,7 +149,17 @@ impl FromRequestParts<Estado> for Sesion {
     ) -> Result<Self, Self::Rejection> {
         if let Some(token) = token_cookie(parts) {
             match sesiones::buscar(&estado.pool, &token).await {
-                Ok(Some((usuario, csrf))) => return Ok(Self { usuario, csrf }),
+                Ok(Some((usuario, csrf))) => {
+                    // El acento es solo estético: si falla, el de por defecto.
+                    let acento = usuarios::acento(&estado.pool, usuario.id)
+                        .await
+                        .unwrap_or_else(|_| "carmesi".to_owned());
+                    return Ok(Self {
+                        usuario,
+                        csrf,
+                        acento,
+                    });
+                }
                 Ok(None) => {}
                 Err(error) => {
                     tracing::error!(%error, "Error al consultar sesión");

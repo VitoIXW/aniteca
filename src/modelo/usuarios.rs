@@ -29,6 +29,26 @@ pub enum ErrorUsuario {
     Db(#[from] sqlx::Error),
 }
 
+/// Colores de acento disponibles: (clave, color, texto sobre el color).
+pub const ACENTOS: [(&str, &str, &str); 6] = [
+    ("carmesi", "#e11d48", "#ffffff"),
+    ("violeta", "#8b5cf6", "#ffffff"),
+    ("ambar", "#f59e0b", "#0b0b0f"),
+    ("azul", "#3b82f6", "#ffffff"),
+    ("verde", "#10b981", "#0b0b0f"),
+    ("rosa", "#ec4899", "#ffffff"),
+];
+
+/// Color y color de texto de un acento; una clave desconocida da carmesí.
+pub fn colores_acento(clave: &str) -> (&'static str, &'static str) {
+    ACENTOS
+        .iter()
+        .find(|(k, _, _)| *k == clave)
+        .map_or((ACENTOS[0].1, ACENTOS[0].2), |(_, color, sobre)| {
+            (*color, *sobre)
+        })
+}
+
 pub async fn acento(pool: &SqlitePool, id: i64) -> Result<String, sqlx::Error> {
     sqlx::query_scalar("SELECT acento FROM usuarios WHERE id = ?")
         .bind(id)
@@ -37,10 +57,7 @@ pub async fn acento(pool: &SqlitePool, id: i64) -> Result<String, sqlx::Error> {
 }
 
 pub async fn cambiar_acento(pool: &SqlitePool, id: i64, clave: &str) -> Result<(), ErrorUsuario> {
-    if !matches!(
-        clave,
-        "carmesi" | "violeta" | "ambar" | "azul" | "verde" | "rosa"
-    ) {
+    if !ACENTOS.iter().any(|(k, _, _)| *k == clave) {
         return Err(ErrorUsuario::AcentoInvalido);
     }
     sqlx::query("UPDATE usuarios SET acento = ? WHERE id = ?")
