@@ -13,7 +13,7 @@
 {% for anime in nuevos %}
 <li class="resultado">
 {% if let Some(portada) = anime.portada %}<img src="{{ portada }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}
-<div><a href="{{ anime.url }}">{{ anime.titulo }}</a><p>{{ anime.cantidad }} episodios nuevos</p></div>
+<div><a href="{{ anime.url }}">{{ anime.titulo }}</a><p>{{ anime.cantidad }} {% if anime.cantidad == 1 %}episodio nuevo{% else %}episodios nuevos{% endif %}</p></div>
 <form method="post" action="/anime/descartar-nuevos"><input type="hidden" name="t" value="{{ anime.titulo }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><input type="hidden" name="retorno" value="inicio"><button type="submit">Descartar</button></form>
 </li>
 {% endfor %}</ul></section>

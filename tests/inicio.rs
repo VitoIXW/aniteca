@@ -33,13 +33,13 @@ async fn inicio_muestra_nuevos_continuacion_y_estrenos_solo_del_usuario() {
     let (app, pool) = comun::app().await;
     let (ana, cookie) = usuario(&pool, "ana").await;
     let (_, otra_cookie) = usuario(&pool, "luis").await;
-    for (titulo, total) in [("One Piece", 1155), ("Naruto", 2), ("Estreno", 0)] {
+    for (titulo, total) in [("One Piece", 1155), ("Naruto", 2), ("Kaiju Futuro", 0)] {
         anime(&pool, titulo, total).await;
         seguimiento::marcar_viendo(&pool, ana, titulo, true)
             .await
             .unwrap();
     }
-    seguimiento::marcar_esperando(&pool, ana, "Estreno", true)
+    seguimiento::marcar_esperando(&pool, ana, "Kaiju Futuro", true)
         .await
         .unwrap();
     progreso::guardar(&pool, ana, "One Piece", 1050, 902.0, 1440.0)
@@ -75,12 +75,15 @@ async fn inicio_muestra_nuevos_continuacion_y_estrenos_solo_del_usuario() {
     assert!(continuar.contains("ep. 1050 · 15:02"));
     assert!(continuar.contains("/ver?t=One%20Piece&#38;ep=1050"));
     assert!(!continuar.contains("Naruto"));
-    assert!(seccion(&html, "Estrenos esperados", "</main>").contains("Estreno"));
+    assert!(
+        seccion(&html, "Estrenos esperados", "</main>")
+            .contains("href=\"/anime?t=Kaiju%20Futuro\"")
+    );
 
     let (_, html) = comun::html(&app, "/", Some(&otra_cookie)).await;
     assert!(!html.contains("One Piece"));
     assert!(!html.contains("Naruto"));
-    assert!(!html.contains("Estreno"));
+    assert!(!html.contains("Kaiju Futuro"));
     assert!(html.contains("/buscar"));
     assert!(html.contains("name=\"q\""));
 }
@@ -124,6 +127,7 @@ async fn descartar_desde_inicio_vuelve_a_inicio_y_quita_novedades() {
     nuevos::registrar(&pool, "One Piece", 2, 2).await.unwrap();
     let (_, html) = comun::html(&app, "/", Some(&cookie)).await;
     assert!(html.contains("Episodios nuevos"));
+    assert!(seccion(&html, "Episodios nuevos", "Continuar viendo").contains("1 episodio nuevo"));
     let csrf = comun::csrf_de(&html);
     let respuesta = app
         .clone()
