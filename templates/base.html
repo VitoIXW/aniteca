@@ -4,12 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Aniteca</title>
-<style>
-body{font-family:system-ui,sans-serif;max-width:60rem;margin:auto;padding:1rem;background:#111827;color:#f9fafb}
-a{color:#93c5fd}nav{display:flex;flex-wrap:wrap;gap:1rem;align-items:center;margin-bottom:2rem}button,input{font:inherit;padding:.6rem}input{display:block;width:min(100%,25rem);box-sizing:border-box;margin:.3rem 0 1rem}button{cursor:pointer}form{margin:0}.error{color:#fca5a5}
-</style>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/anime.js" defer></script>
 </head>
 <body>
+<div id="cargando" role="status" aria-live="polite" hidden>Cargando…</div>
 {% if ctx.autenticado %}
 <nav><a href="/">Inicio</a><a href="/buscar">Buscar</a><a href="/cuenta">Cuenta</a>{% if ctx.es_admin %}<a href="/admin/usuarios">Usuarios</a>{% endif %}<form method="post" action="/salir"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><button type="submit">Salir</button></form></nav>
 {% endif %}

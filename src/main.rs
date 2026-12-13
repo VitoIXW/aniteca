@@ -1,5 +1,11 @@
 use aniteca::{
+    comprobador::Comprobador,
     config::Config,
+    fuente::{
+        anies::{AniEs, Limites},
+        cache::ConCache,
+    },
+    metadatos,
     web::{Estado, router},
 };
 use std::{
@@ -30,12 +36,20 @@ async fn main() -> anyhow::Result<()> {
 
     let config = Config::from_env()?;
     let pool = aniteca::db::abrir(&config.db).await?;
+    let anies = AniEs::new(config.anies.clone(), Limites::from(&config));
+    let fuente = Arc::new(ConCache::new(
+        Arc::new(anies.clone()),
+        Arc::new(anies.automatica()),
+    ));
     let direccion = format!("0.0.0.0:{}", config.puerto);
     let listener = tokio::net::TcpListener::bind(&direccion).await?;
     let estado = Estado {
         config: Arc::new(config),
         pool,
         intentos: Arc::new(aniteca::web::Intentos::default()),
+        fuente,
+        cliente: metadatos::cliente(),
+        comprobador: Comprobador::new(),
     };
 
     tracing::info!(%direccion, "Servidor iniciado");

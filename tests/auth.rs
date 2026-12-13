@@ -239,6 +239,12 @@ async fn extractores_protegen_api_y_admin() {
         config: Arc::new(Config::desde(|_| None).unwrap()),
         pool,
         intentos: Arc::new(Intentos::default()),
+        fuente: Arc::new(aniteca::fuente::cache::ConCache::new(
+            Arc::new(aniteca::fuente::falsa::FuenteFalsa::new()),
+            Arc::new(aniteca::fuente::falsa::FuenteFalsa::new()),
+        )),
+        cliente: aniteca::metadatos::cliente(),
+        comprobador: aniteca::comprobador::Comprobador::new(),
     };
     let app = Router::new()
         .route("/api/prueba", get(|_: Sesion| async { "ok" }))
@@ -298,6 +304,12 @@ async fn cookie_segura_segun_configuracion() {
         ),
         pool,
         intentos: Arc::new(Intentos::default()),
+        fuente: Arc::new(aniteca::fuente::cache::ConCache::new(
+            Arc::new(aniteca::fuente::falsa::FuenteFalsa::new()),
+            Arc::new(aniteca::fuente::falsa::FuenteFalsa::new()),
+        )),
+        cliente: aniteca::metadatos::cliente(),
+        comprobador: aniteca::comprobador::Comprobador::new(),
     };
     let respuesta = post(
         &router(estado),

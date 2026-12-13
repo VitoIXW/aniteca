@@ -1,7 +1,13 @@
 use std::sync::Arc;
 
 use aniteca::{
+    comprobador::Comprobador,
     config::Config,
+    fuente::{
+        anies::{AniEs, Limites},
+        cache::ConCache,
+    },
+    metadatos,
     web::{Estado, router},
 };
 use axum::{
@@ -13,10 +19,18 @@ use tower::ServiceExt;
 
 #[tokio::test]
 async fn salud_responde_ok() {
+    let config = Config::desde(|_| None).unwrap();
+    let anies = AniEs::new(config.anies.clone(), Limites::from(&config));
     let estado = Estado {
-        config: Arc::new(Config::desde(|_| None).unwrap()),
+        config: Arc::new(config),
         pool: aniteca::db::en_memoria().await,
         intentos: Arc::new(aniteca::web::Intentos::default()),
+        fuente: Arc::new(ConCache::new(
+            Arc::new(anies.clone()),
+            Arc::new(anies.automatica()),
+        )),
+        cliente: metadatos::cliente(),
+        comprobador: Comprobador::new(),
     };
     let respuesta = router(estado)
         .oneshot(

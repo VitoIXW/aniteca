@@ -1,4 +1,5 @@
 pub mod admin;
+pub mod anime;
 pub mod auth;
 pub mod cuenta;
 pub mod error;
@@ -17,7 +18,9 @@ use serde::Deserialize;
 use sqlx::SqlitePool;
 
 use crate::{
+    comprobador::Comprobador,
     config::Config,
+    fuente::cache::ConCache,
     modelo::{sesiones, usuarios},
 };
 use auth::{Sesion, comprobar_csrf};
@@ -30,6 +33,9 @@ pub struct Estado {
     pub config: Arc<Config>,
     pub pool: SqlitePool,
     pub intentos: Arc<Intentos>,
+    pub fuente: Arc<ConCache>,
+    pub cliente: reqwest::Client,
+    pub comprobador: Comprobador,
 }
 
 pub fn router(estado: Estado) -> Router {
@@ -44,6 +50,33 @@ pub fn router(estado: Estado) -> Router {
         .route("/salir", post(salir))
         .route("/cuenta", get(cuenta::pagina_cuenta))
         .route("/cuenta/contrasena", post(cuenta::cambiar))
+        .route("/buscar", get(anime::buscar))
+        .route("/anime", get(anime::ficha))
+        .route("/anime/viendo", post(anime::viendo))
+        .route("/anime/esperando", post(anime::esperando))
+        .route("/anime/visto", post(anime::visto))
+        .route("/anime/hasta", post(anime::hasta))
+        .route("/anime/todo", post(anime::todo))
+        .route("/anime/desmarcar-todo", post(anime::desmarcar_todo))
+        .route("/anime/descartar-nuevos", post(anime::descartar_nuevos))
+        .route(
+            "/static/app.css",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
+                    include_bytes!("../../static/app.css").as_slice(),
+                )
+            }),
+        )
+        .route(
+            "/static/anime.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_bytes!("../../static/anime.js").as_slice(),
+                )
+            }),
+        )
         .route(
             "/admin/usuarios",
             get(admin::pagina_usuarios).post(admin::crear),

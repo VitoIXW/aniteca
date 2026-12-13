@@ -1,6 +1,12 @@
 use aniteca::{
+    comprobador::Comprobador,
     config::Config,
     db,
+    fuente::{
+        anies::{AniEs, Limites},
+        cache::ConCache,
+    },
+    metadatos,
     web::{Estado, Intentos, router},
 };
 use axum::{
@@ -15,10 +21,18 @@ use tower::ServiceExt;
 
 pub async fn app() -> (Router, SqlitePool) {
     let pool = db::en_memoria().await;
+    let config = Config::desde(|_| None).unwrap();
+    let anies = AniEs::new(config.anies.clone(), Limites::from(&config));
     let estado = Estado {
-        config: Arc::new(Config::desde(|_| None).unwrap()),
+        config: Arc::new(config),
         pool: pool.clone(),
         intentos: Arc::new(Intentos::default()),
+        fuente: Arc::new(ConCache::new(
+            Arc::new(anies.clone()),
+            Arc::new(anies.automatica()),
+        )),
+        cliente: metadatos::cliente(),
+        comprobador: Comprobador::new(),
     };
     (router(estado), pool)
 }

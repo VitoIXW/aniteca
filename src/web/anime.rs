@@ -1,0 +1,433 @@
+use std::collections::HashSet;
+
+use askama::Template;
+use axum::{
+    extract::{Form, Query, State},
+    http::StatusCode,
+    response::{IntoResponse, Redirect, Response},
+};
+use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
+use serde::Deserialize;
+
+use super::{
+    Contexto, Estado,
+    auth::{Sesion, comprobar_csrf},
+    error::AppError,
+    pagina,
+};
+use crate::{
+    comprobador::{comprobar_anime, comprobar_si_toca},
+    fuente::{Fuente, cache::Origen},
+    metadatos,
+    modelo::{animes, nuevos, progreso, seguimiento},
+};
+
+#[derive(Deserialize)]
+pub struct Consulta {
+    #[serde(default)]
+    q: String,
+}
+
+#[derive(Deserialize)]
+pub struct Titulo {
+    #[serde(default)]
+    t: String,
+}
+
+#[derive(Deserialize)]
+pub struct Accion {
+    #[serde(default)]
+    t: String,
+    #[serde(default)]
+    csrf: String,
+    valor: Option<u8>,
+    ep: Option<u32>,
+    visto: Option<u8>,
+}
+
+struct Resultado {
+    titulo: String,
+    url: String,
+    portada: Option<String>,
+}
+
+struct FilaEp {
+    numero: u32,
+    estado: String,
+    visto: bool,
+    ver_url: String,
+}
+
+#[derive(Template)]
+#[template(path = "buscar.html")]
+struct PaginaBuscar<'a> {
+    ctx: Contexto<'a>,
+    consulta: &'a str,
+    resultados: Vec<Resultado>,
+}
+
+#[derive(Template)]
+#[template(path = "anime.html")]
+struct PaginaAnime<'a> {
+    ctx: Contexto<'a>,
+    titulo: &'a str,
+    estado: Option<String>,
+    portada: Option<String>,
+    sinopsis: Option<String>,
+    viendo: bool,
+    esperando: bool,
+    continuar: String,
+    continuar_url: Option<String>,
+    continuar_ep: Option<u32>,
+    episodios: Vec<FilaEp>,
+    hay_nuevos: bool,
+}
+
+#[derive(Template)]
+#[template(path = "error.html")]
+struct ErrorFuente<'a> {
+    ctx: Contexto<'a>,
+    mensaje: &'a str,
+}
+
+fn codificar(titulo: &str) -> String {
+    utf8_percent_encode(titulo, NON_ALPHANUMERIC).to_string()
+}
+
+fn destino(titulo: &str, episodio: Option<u32>) -> String {
+    let mut ruta = format!("/anime?t={}", codificar(titulo));
+    if let Some(ep) = episodio {
+        ruta.push_str(&format!("#ep-{ep}"));
+    }
+    ruta
+}
+
+fn enlace_ver(titulo: &str, episodio: u32) -> String {
+    format!("/ver?t={}&ep={episodio}", codificar(titulo))
+}
+
+fn validar_titulo(titulo: &str) -> Result<(), AppError> {
+    if titulo.trim().is_empty() {
+        Err(AppError(
+            StatusCode::BAD_REQUEST,
+            "Falta el título del anime",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+fn error_fuente(sesion: &Sesion) -> Response {
+    (
+        StatusCode::BAD_GATEWAY,
+        pagina(ErrorFuente {
+            ctx: Contexto::sesion(sesion),
+            mensaje: "No se pudo obtener el anime. Puede que JKAnime haya cambiado. Inténtalo más tarde.",
+        }),
+    ).into_response()
+}
+
+fn reloj(segundos: f64) -> String {
+    let total = if segundos.is_finite() && segundos > 0.0 {
+        segundos as u64
+    } else {
+        0
+    };
+    format!("{}:{:02}", total / 60, total % 60)
+}
+
+pub async fn buscar(
+    State(estado): State<Estado>,
+    sesion: Sesion,
+    Query(datos): Query<Consulta>,
+) -> Result<Response, AppError> {
+    let consulta = datos.q.trim();
+    let titulos = if consulta.is_empty() {
+        Vec::new()
+    } else {
+        match estado.fuente.buscar(consulta).await {
+            Ok(titulos) => titulos,
+            Err(_) => return Ok(error_fuente(&sesion)),
+        }
+    };
+    let mut resultados = Vec::with_capacity(titulos.len());
+    for titulo in titulos {
+        let portada = animes::obtener(&estado.pool, &titulo)
+            .await?
+            .and_then(|anime| anime.portada)
+            .filter(|url| url.starts_with("https://"));
+        resultados.push(Resultado {
+            url: destino(&titulo, None),
+            titulo,
+            portada,
+        });
+    }
+    Ok(pagina(PaginaBuscar {
+        ctx: Contexto::sesion(&sesion),
+        consulta,
+        resultados,
+    })
+    .into_response())
+}
+
+pub async fn ficha(
+    State(estado): State<Estado>,
+    sesion: Sesion,
+    Query(datos): Query<Titulo>,
+) -> Result<Response, AppError> {
+    validar_titulo(&datos.t)?;
+    let titulo = datos.t;
+    animes::asegurar(&estado.pool, &titulo).await?;
+    let pool = estado.pool.clone();
+    let cliente = estado.cliente.clone();
+    let titulo_metadatos = titulo.clone();
+    tokio::spawn(async move {
+        metadatos::actualizar_si_toca(&pool, &cliente, &titulo_metadatos).await;
+    });
+    let ahora = chrono::Utc::now().timestamp();
+    comprobar_si_toca(&estado.pool, &estado.fuente, &titulo, ahora).await;
+    let anime = animes::obtener(&estado.pool, &titulo)
+        .await?
+        .ok_or(AppError(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Anime no disponible",
+        ))?;
+    if anime
+        .comprobado
+        .is_none_or(|fecha| ahora.saturating_sub(fecha) > 1800)
+    {
+        if estado.fuente.episodios(&titulo).await.is_err() {
+            return Ok(error_fuente(&sesion));
+        }
+        return Err(AppError(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "No se pudo guardar el anime",
+        ));
+    }
+    let marca = seguimiento::marca(&estado.pool, sesion.usuario.id, &titulo).await?;
+    let estados = progreso::estados(&estado.pool, sesion.usuario.id, &titulo).await?;
+    let nuevos: HashSet<u32> = nuevos::de_usuario(&estado.pool, sesion.usuario.id)
+        .await?
+        .into_iter()
+        .find(|(nombre, _)| nombre == &titulo)
+        .map(|(_, episodios)| episodios.into_iter().collect())
+        .unwrap_or_default();
+    let continuar =
+        progreso::continuar(&estado.pool, sesion.usuario.id, &titulo, anime.total).await?;
+    let (texto_continuar, continuar_url, continuar_ep) = match continuar {
+        Some(c) if c.episodio == 1 && c.segundo == 0.0 && estados.is_empty() => {
+            ("Empezar".to_owned(), Some(enlace_ver(&titulo, 1)), Some(1))
+        }
+        Some(c) => (
+            format!("Continuar: ep. {} · {}", c.episodio, reloj(c.segundo)),
+            Some(enlace_ver(&titulo, c.episodio)),
+            Some(c.episodio),
+        ),
+        None => ("Al día".to_owned(), None, None),
+    };
+    let episodios = (1..=anime.total)
+        .rev()
+        .map(|numero| {
+            let estado = estados.get(&numero);
+            let visto = estado.is_some_and(|estado| estado.visto);
+            let etiqueta = if visto {
+                "✓ visto".to_owned()
+            } else if let Some(estado) = estado.filter(|estado| estado.segundo > 0.0) {
+                format!("◐ {} / {}", reloj(estado.segundo), reloj(estado.duracion))
+            } else if nuevos.contains(&numero) {
+                "· nuevo".to_owned()
+            } else {
+                "· pendiente".to_owned()
+            };
+            FilaEp {
+                numero,
+                estado: etiqueta,
+                visto,
+                ver_url: enlace_ver(&titulo, numero),
+            }
+        })
+        .collect();
+    let pagina = PaginaAnime {
+        ctx: Contexto::sesion(&sesion),
+        titulo: &titulo,
+        estado: anime.estado,
+        portada: anime.portada.filter(|url| url.starts_with("https://")),
+        sinopsis: anime.sinopsis,
+        viendo: marca.viendo,
+        esperando: marca.esperando,
+        continuar: texto_continuar,
+        continuar_url,
+        continuar_ep,
+        episodios,
+        hay_nuevos: !nuevos.is_empty(),
+    };
+    Ok(super::pagina(pagina).into_response())
+}
+
+fn validar_accion(sesion: &Sesion, datos: &Accion) -> Result<(), AppError> {
+    comprobar_csrf(sesion, &datos.csrf)?;
+    validar_titulo(&datos.t)
+}
+
+async fn total(estado: &Estado, sesion: &Sesion, titulo: &str) -> Result<u32, Response> {
+    let anime = animes::obtener(&estado.pool, titulo)
+        .await
+        .map_err(|e| AppError::from(e).into_response())?;
+    if let Some(anime) = anime
+        && anime.comprobado.is_some()
+    {
+        return Ok(anime.total);
+    }
+    comprobar_anime(
+        &estado.pool,
+        &estado.fuente,
+        titulo,
+        Origen::Usuario,
+        chrono::Utc::now().timestamp(),
+    )
+    .await
+    .map_err(|_| error_fuente(sesion))?;
+    animes::obtener(&estado.pool, titulo)
+        .await
+        .map_err(|e| AppError::from(e).into_response())?
+        .map(|anime| anime.total)
+        .ok_or_else(|| {
+            AppError(StatusCode::INTERNAL_SERVER_ERROR, "Anime no disponible").into_response()
+        })
+}
+
+fn episodio(datos: &Accion, total: u32) -> Result<u32, AppError> {
+    let ep = datos
+        .ep
+        .ok_or(AppError(StatusCode::BAD_REQUEST, "Falta el episodio"))?;
+    if ep == 0 || ep > total {
+        Err(AppError(StatusCode::BAD_REQUEST, "Episodio fuera de rango"))
+    } else {
+        Ok(ep)
+    }
+}
+
+fn bandera(valor: Option<u8>) -> Result<bool, AppError> {
+    match valor {
+        Some(0) => Ok(false),
+        Some(1) => Ok(true),
+        _ => Err(AppError(StatusCode::BAD_REQUEST, "Valor inválido")),
+    }
+}
+
+pub async fn viendo(
+    State(estado): State<Estado>,
+    sesion: Sesion,
+    Form(datos): Form<Accion>,
+) -> Result<Response, AppError> {
+    validar_accion(&sesion, &datos)?;
+    let activo = bandera(datos.valor)?;
+    if activo {
+        animes::asegurar(&estado.pool, &datos.t).await?;
+        if comprobar_anime(
+            &estado.pool,
+            &estado.fuente,
+            &datos.t,
+            Origen::Usuario,
+            chrono::Utc::now().timestamp(),
+        )
+        .await
+        .is_err()
+        {
+            return Ok(error_fuente(&sesion));
+        }
+    }
+    seguimiento::marcar_viendo(&estado.pool, sesion.usuario.id, &datos.t, activo).await?;
+    Ok(Redirect::to(&destino(&datos.t, None)).into_response())
+}
+
+pub async fn esperando(
+    State(estado): State<Estado>,
+    sesion: Sesion,
+    Form(datos): Form<Accion>,
+) -> Result<Response, AppError> {
+    validar_accion(&sesion, &datos)?;
+    let activo = bandera(datos.valor)?;
+    if activo {
+        animes::asegurar(&estado.pool, &datos.t).await?;
+        if comprobar_anime(
+            &estado.pool,
+            &estado.fuente,
+            &datos.t,
+            Origen::Usuario,
+            chrono::Utc::now().timestamp(),
+        )
+        .await
+        .is_err()
+        {
+            return Ok(error_fuente(&sesion));
+        }
+    }
+    seguimiento::marcar_esperando(&estado.pool, sesion.usuario.id, &datos.t, activo).await?;
+    Ok(Redirect::to(&destino(&datos.t, None)).into_response())
+}
+
+pub async fn visto(
+    State(estado): State<Estado>,
+    sesion: Sesion,
+    Form(datos): Form<Accion>,
+) -> Result<Response, AppError> {
+    validar_accion(&sesion, &datos)?;
+    let total = match total(&estado, &sesion, &datos.t).await {
+        Ok(total) => total,
+        Err(error) => return Ok(error),
+    };
+    let ep = episodio(&datos, total)?;
+    let visto = bandera(datos.visto)?;
+    progreso::marcar(&estado.pool, sesion.usuario.id, &datos.t, ep, visto).await?;
+    Ok(Redirect::to(&destino(&datos.t, Some(ep))).into_response())
+}
+
+pub async fn hasta(
+    State(estado): State<Estado>,
+    sesion: Sesion,
+    Form(datos): Form<Accion>,
+) -> Result<Response, AppError> {
+    validar_accion(&sesion, &datos)?;
+    let total = match total(&estado, &sesion, &datos.t).await {
+        Ok(total) => total,
+        Err(error) => return Ok(error),
+    };
+    let ep = episodio(&datos, total)?;
+    progreso::marcar_hasta(&estado.pool, sesion.usuario.id, &datos.t, ep).await?;
+    Ok(Redirect::to(&destino(&datos.t, Some(ep))).into_response())
+}
+
+pub async fn todo(
+    State(estado): State<Estado>,
+    sesion: Sesion,
+    Form(datos): Form<Accion>,
+) -> Result<Response, AppError> {
+    validar_accion(&sesion, &datos)?;
+    let total = match total(&estado, &sesion, &datos.t).await {
+        Ok(total) => total,
+        Err(error) => return Ok(error),
+    };
+    progreso::marcar_todo(&estado.pool, sesion.usuario.id, &datos.t, total).await?;
+    Ok(Redirect::to(&destino(&datos.t, None)).into_response())
+}
+
+pub async fn desmarcar_todo(
+    State(estado): State<Estado>,
+    sesion: Sesion,
+    Form(datos): Form<Accion>,
+) -> Result<Response, AppError> {
+    validar_accion(&sesion, &datos)?;
+    progreso::desmarcar_todo(&estado.pool, sesion.usuario.id, &datos.t).await?;
+    Ok(Redirect::to(&destino(&datos.t, None)).into_response())
+}
+
+pub async fn descartar_nuevos(
+    State(estado): State<Estado>,
+    sesion: Sesion,
+    Form(datos): Form<Accion>,
+) -> Result<Response, AppError> {
+    validar_accion(&sesion, &datos)?;
+    nuevos::descartar(&estado.pool, sesion.usuario.id, &datos.t).await?;
+    Ok(Redirect::to(&destino(&datos.t, None)).into_response())
+}

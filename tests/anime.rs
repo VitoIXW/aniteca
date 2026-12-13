@@ -1,0 +1,324 @@
+use std::sync::Arc;
+
+use aniteca::{
+    comprobador::Comprobador,
+    config::Config,
+    db,
+    fuente::{Episodios, Fuente, FuenteError, Video, cache::ConCache, falsa::FuenteFalsa},
+    modelo::{animes, progreso, seguimiento, usuarios},
+    web::{Estado, Intentos, router},
+};
+use async_trait::async_trait;
+use axum::{
+    Router,
+    body::Body,
+    http::{Request, StatusCode, header},
+};
+use http_body_util::BodyExt;
+use sqlx::SqlitePool;
+use tower::ServiceExt;
+
+struct Catalogo(Arc<FuenteFalsa>);
+
+#[async_trait]
+impl Fuente for Catalogo {
+    async fn buscar(&self, _: &str) -> Result<Vec<String>, FuenteError> {
+        Ok(vec!["Fate/Zero".into(), "Naruto".into()])
+    }
+    async fn episodios(&self, titulo: &str) -> Result<Episodios, FuenteError> {
+        self.0.episodios(titulo).await
+    }
+    async fn video(&self, titulo: &str, episodio: u32) -> Result<Video, FuenteError> {
+        self.0.video(titulo, episodio).await
+    }
+}
+
+async fn app(fuente: Arc<FuenteFalsa>, catalogo: bool) -> (Router, SqlitePool, String, i64) {
+    let pool = db::en_memoria().await;
+    let id = usuarios::crear(&pool, "ana", "clave-segura", false)
+        .await
+        .unwrap();
+    let origen: Arc<dyn Fuente> = if catalogo {
+        Arc::new(Catalogo(fuente.clone()))
+    } else {
+        fuente.clone()
+    };
+    let (token, _) = aniteca::modelo::sesiones::crear(&pool, id).await.unwrap();
+    let estado = Estado {
+        config: Arc::new(Config::desde(|_| None).unwrap()),
+        pool: pool.clone(),
+        intentos: Arc::new(Intentos::default()),
+        fuente: Arc::new(ConCache::new(origen.clone(), origen)),
+        cliente: aniteca::metadatos::cliente(),
+        comprobador: Comprobador::new(),
+    };
+    (router(estado), pool, format!("aniteca_sesion={token}"), id)
+}
+
+async fn get(app: &Router, path: &str, cookie: &str) -> (StatusCode, String) {
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(path)
+                .header(header::COOKIE, cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = response.status();
+    let body = String::from_utf8(
+        response
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .to_vec(),
+    )
+    .unwrap();
+    (status, body)
+}
+
+async fn post(app: &Router, path: &str, cookie: &str, body: &str) -> axum::response::Response {
+    app.clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(path)
+                .header(header::COOKIE, cookie)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(body.to_owned()))
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+}
+
+fn csrf(html: &str) -> String {
+    html.split("name=\"csrf\" value=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap()
+        .into()
+}
+
+#[tokio::test]
+async fn busca_y_codifica_titulos() {
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("Naruto", 2, "tv").con_anime(
+        "Fate/Zero",
+        2,
+        "tv",
+    ));
+    let (app, pool, cookie, _) = app(fuente, true).await;
+    animes::guardar_metadatos(
+        &pool,
+        "Fate/Zero",
+        animes::Metadatos {
+            estado: None,
+            portada: Some("https://aniteca.example/fate.jpg".into()),
+            sinopsis: None,
+        },
+    )
+    .await
+    .unwrap();
+    let (status, html) = get(&app, "/buscar?q=naruto", &cookie).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("/anime?t=Naruto"));
+    assert!(html.contains("/anime?t=Fate%2FZero"));
+    assert!(html.contains("https://aniteca.example/fate.jpg"));
+}
+
+#[tokio::test]
+async fn ficha_recibe_titulos_codificados_y_escapa_html() {
+    let fuente = Arc::new(
+        FuenteFalsa::new()
+            .con_anime("Fate/Zero", 2, "tv")
+            .con_anime("Gochuumon wa Usagi desu ka?", 2, "tv")
+            .con_anime("Boruto: \"Naruto\" & Co", 2, "tv"),
+    );
+    let (app, _, cookie, _) = app(fuente.clone(), false).await;
+    for path in [
+        "Fate%2FZero",
+        "Gochuumon%20wa%20Usagi%20desu%20ka%3F",
+        "Boruto%3A%20%22Naruto%22%20%26%20Co",
+    ] {
+        assert_eq!(
+            get(&app, &format!("/anime?t={path}"), &cookie).await.0,
+            StatusCode::OK
+        );
+    }
+    let (_, html) = get(
+        &app,
+        "/anime?t=Boruto%3A%20%22Naruto%22%20%26%20Co",
+        &cookie,
+    )
+    .await;
+    assert!(html.contains("&#34;Naruto&#34;"));
+    assert!(html.contains("&#38; Co"));
+    assert_eq!(fuente.llamadas_episodios(), 3);
+}
+
+#[tokio::test]
+async fn seguimiento_cambia_y_se_refleja() {
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("Naruto", 2, "tv"));
+    let (app, pool, cookie, id) = app(fuente, false).await;
+    let (_, html) = get(&app, "/anime?t=Naruto", &cookie).await;
+    let token = csrf(&html);
+    for (ruta, valor, viendo, esperando) in [
+        ("viendo", 1, true, false),
+        ("esperando", 1, true, true),
+        ("viendo", 0, false, false),
+    ] {
+        let response = post(
+            &app,
+            &format!("/anime/{ruta}"),
+            &cookie,
+            &format!("t=Naruto&valor={valor}&csrf={token}"),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        let marca = seguimiento::marca(&pool, id, "Naruto").await.unwrap();
+        assert_eq!((marca.viendo, marca.esperando), (viendo, esperando));
+        let (_, html) = get(&app, "/anime?t=Naruto", &cookie).await;
+        assert!(html.contains(if viendo { "Viendo ✓" } else { "★ Viendo" }));
+    }
+}
+
+#[tokio::test]
+async fn comprobacion_se_repite_si_ha_caducado() {
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("Naruto", 2, "tv"));
+    let (app, pool, cookie, _) = app(fuente.clone(), false).await;
+    get(&app, "/anime?t=Naruto", &cookie).await;
+    get(&app, "/anime?t=Naruto", &cookie).await;
+    assert_eq!(fuente.llamadas_episodios(), 1);
+    sqlx::query("UPDATE animes SET comprobado = unixepoch() - 2400 WHERE titulo = 'Naruto'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    get(&app, "/anime?t=Naruto", &cookie).await;
+    assert_eq!(fuente.llamadas_episodios(), 2);
+}
+
+#[tokio::test]
+async fn ficha_larga_muestra_continuacion_y_todos_los_episodios() {
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("One Piece", 1155, "tv"));
+    let (app, pool, cookie, id) = app(fuente, false).await;
+    animes::asegurar(&pool, "One Piece").await.unwrap();
+    progreso::guardar(&pool, id, "One Piece", 1050, 902.0, 1440.0)
+        .await
+        .unwrap();
+    let (status, html) = get(&app, "/anime?t=One%20Piece", &cookie).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("Continuar: ep. 1050 · 15:02"));
+    assert!(html.contains("id=\"ep-1155\""));
+    assert!(html.contains("id=\"ep-1\""));
+    let token = csrf(&html);
+    assert_eq!(
+        post(
+            &app,
+            "/anime/hasta",
+            &cookie,
+            &format!("t=One%20Piece&ep=1049&csrf={token}")
+        )
+        .await
+        .status(),
+        StatusCode::SEE_OTHER
+    );
+    let estados = progreso::estados(&pool, id, "One Piece").await.unwrap();
+    assert_eq!(estados.len(), 1050);
+    assert!((1..=1049).all(|ep| estados[&ep].visto));
+}
+
+#[tokio::test]
+async fn csrf_y_fallo_de_fuente() {
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("Naruto", 2, "tv"));
+    let (primera_app, _, cookie, _) = app(fuente, false).await;
+    assert_eq!(
+        post(&primera_app, "/anime/viendo", &cookie, "t=Naruto&valor=1")
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    let fuente =
+        Arc::new(FuenteFalsa::new().fallar_con(FuenteError::Fallo("fallo ficticio".into())));
+    let (app, _, cookie, _) = app(fuente, false).await;
+    let (status, html) = get(&app, "/anime?t=Naruto", &cookie).await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert!(html.contains("No se pudo obtener"));
+    assert!(html.contains("Buscar"));
+}
+
+#[tokio::test]
+async fn ficha_muestra_metadatos_guardados_y_omite_portada_insegura() {
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("Naruto", 2, "tv"));
+    let (app, pool, cookie, _) = app(fuente, false).await;
+    animes::guardar_metadatos(
+        &pool,
+        "Naruto",
+        animes::Metadatos {
+            estado: Some("En emisión".into()),
+            portada: Some("https://aniteca.example/portada.jpg".into()),
+            sinopsis: Some("Aventura & amistad".into()),
+        },
+    )
+    .await
+    .unwrap();
+    let (_, html) = get(&app, "/anime?t=Naruto", &cookie).await;
+    assert!(html.contains("En emisión"));
+    assert!(html.contains("https://aniteca.example/portada.jpg"));
+    assert!(html.contains("referrerpolicy=\"no-referrer\""));
+    assert!(html.contains("Aventura &#38; amistad"));
+    sqlx::query(
+        "UPDATE animes SET portada = 'http://aniteca.example/portada.jpg' WHERE titulo = 'Naruto'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (_, html) = get(&app, "/anime?t=Naruto", &cookie).await;
+    assert!(!html.contains("http://aniteca.example/portada.jpg"));
+}
+
+#[tokio::test]
+async fn acciones_de_episodios_y_nuevos_redirigen_y_actualizan_datos() {
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("Naruto", 3, "tv"));
+    let (app, pool, cookie, id) = app(fuente, false).await;
+    let (_, html) = get(&app, "/anime?t=Naruto", &cookie).await;
+    let token = csrf(&html);
+    let cuerpo = |extra: &str| format!("t=Naruto&csrf={token}&{extra}");
+    let respuesta = post(&app, "/anime/visto", &cookie, &cuerpo("ep=2&visto=1")).await;
+    assert_eq!(respuesta.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        respuesta.headers()[header::LOCATION],
+        "/anime?t=Naruto#ep-2"
+    );
+    assert!(progreso::estados(&pool, id, "Naruto").await.unwrap()[&2].visto);
+    post(&app, "/anime/visto", &cookie, &cuerpo("ep=2&visto=0")).await;
+    assert!(!progreso::estados(&pool, id, "Naruto").await.unwrap()[&2].visto);
+    post(&app, "/anime/todo", &cookie, &cuerpo("")).await;
+    let estados = progreso::estados(&pool, id, "Naruto").await.unwrap();
+    assert!((1..=3).all(|ep| estados[&ep].visto));
+    post(&app, "/anime/desmarcar-todo", &cookie, &cuerpo("")).await;
+    assert!(
+        progreso::estados(&pool, id, "Naruto")
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    post(&app, "/anime/viendo", &cookie, &cuerpo("valor=1")).await;
+    aniteca::modelo::nuevos::registrar(&pool, "Naruto", 2, 3)
+        .await
+        .unwrap();
+    let (_, html) = get(&app, "/anime?t=Naruto", &cookie).await;
+    assert!(html.contains("· nuevo"));
+    post(&app, "/anime/descartar-nuevos", &cookie, &cuerpo("")).await;
+    assert!(
+        aniteca::modelo::nuevos::de_usuario(&pool, id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
