@@ -46,8 +46,12 @@ oscuro). Las portadas ponen el resto del color.
 
 Acentos disponibles (clave → color): `carmesi` #e11d48, `violeta` #8b5cf6,
 `ambar` #f59e0b, `azul` #3b82f6, `verde` #10b981, `rosa` #ec4899. Se aplica
-con `style="--acento: …"` en `<html>`. Con `ambar` y `verde` el texto sobre
-el acento es negro: `--sobre-acento: #0b0b0f`.
+con `style="--acento: …"` en `<html>`. El texto sobre el acento es blanco solo
+con `carmesi`; con los demás es negro (`--sobre-acento: #0b0b0f`), para
+mantener contraste ≥ 4.5:1. El acento como color de texto sobre `--fondo` no
+llega a 4.5:1 con carmesí: úsalo en iconos, bordes y rótulos grandes; en texto
+pequeño, `--texto` o el acento aclarado (`color-mix(in srgb, var(--acento)
+55%, #fff)`).
 
 El botón principal **«▶ Continuar / Ver»** es **blanco con texto negro** (lo
 más visible sobre portadas de cualquier color); el acento queda para estado y
@@ -81,7 +85,7 @@ interletraje mínimo -0.02em en el rótulo.
 - `.barra-superior`: logotipo «ANITECA» en rótulo con el acento; en ≥ 700 px,
   enlaces Inicio / Buscar / Mi lista / Cuenta y campo de búsqueda.
 - `.pestanas`: barra inferior fija en < 700 px con 4 pestañas (icono SVG +
-  texto), la activa en `--acento` con `aria-current="page"`; respeta
+  texto), la activa con el icono en `--acento` y el texto en `--texto` con `aria-current="page"`; respeta
   `env(safe-area-inset-bottom)`. El `<main>` deja hueco para ella.
 - `.heroe`: portada a todo el ancho (altura 62vh en móvil, máx. 520 px; en
   escritorio la portada ocupa la mitad derecha con degradado hacia la
@@ -100,8 +104,8 @@ interletraje mínimo -0.02em en el rótulo.
 - `.boton` (secundario: `--superficie-2`), `.boton-principal` (blanco, texto
   negro), `.boton-icono` (icono + etiqueta debajo, 44 px de alto mínimo;
   activo en `--acento`).
-- `.episodio`: fila con `.rotulo-ep` (número grande en rótulo, 48 px de
-  ancho), estado, `.progreso` y `.menu-acciones`.
+- `.episodio`: fila con `.rotulo-ep` (número grande en rótulo, en un
+  recuadro de 56 px), estado, `.progreso` y `.menu-acciones`.
 - `.menu-acciones`: `<details>` con `<summary>` «⋯» (botón de 44 px) y un
   panel `--superficie` con los formularios; funciona sin JS.
 - `.vacio`: estado vacío con una frase y un `.boton-principal`.
@@ -124,7 +128,7 @@ Un solo momento con intención: al entrar en una ficha o en Inicio, el héroe
 aparece con un fundido de 300 ms (`cubic-bezier(.16,1,.3,1)`) desde
 `opacity .4`. Pulsar un botón o cartel: `scale(.97)` 100 ms. El anillo de
 carga gira (1 s lineal). Con `prefers-reduced-motion: reduce` no hay fundido
-ni escala, y el anillo de carga se sustituye por un pulso de opacidad lento.
+ni escala, y el anillo de carga se queda quieto y relleno de acento suave.
 
 ## Estados
 

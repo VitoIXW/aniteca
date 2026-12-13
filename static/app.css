@@ -70,7 +70,7 @@ p { margin: 0 0 1em; }
 a { color: inherit; text-underline-offset: .2em; }
 img { display: block; max-width: 100%; }
 
-:focus-visible { outline: 3px solid var(--acento); outline-offset: 2px; border-radius: 4px; }
+:focus-visible { outline: 3px solid var(--acento); outline-offset: 2px; }
 
 .icono {
   width: 24px; height: 24px; flex: none;
@@ -134,7 +134,8 @@ img { display: block; max-width: 100%; }
   min-height: var(--alto-pestanas);
   color: var(--texto-2); text-decoration: none; font-size: .75rem; font-weight: 600;
 }
-.pestanas a[aria-current="page"] { color: var(--acento); }
+.pestanas a[aria-current="page"] { color: var(--texto); }
+.pestanas a[aria-current="page"] .icono { color: var(--acento); }
 .pestanas a:active { background: var(--superficie); }
 @media (min-width: 700px) { .pestanas { display: none; } }
 
@@ -201,7 +202,7 @@ a.chip:hover { background: var(--superficie-3); }
   display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 4px;
   border: 1px solid #ffffff40; font-size: .75rem; font-weight: 600; color: var(--texto);
 }
-.etiqueta.acento { border-color: var(--acento); color: var(--acento); }
+.etiqueta.acento { border-color: var(--acento); color: color-mix(in srgb, var(--acento) 55%, #fff); }
 
 .insignia {
   position: absolute; top: 6px; left: 6px; z-index: 1;

@@ -76,3 +76,24 @@ async fn sirve_la_fuente_incrustada() {
     assert_eq!(estado, 200);
     assert!(licencia.contains("SIL Open Font License"));
 }
+
+fn luminancia(hex: &str) -> f64 {
+    let canal = |i: usize| {
+        let c = f64::from(u8::from_str_radix(&hex[i..i + 2], 16).unwrap()) / 255.0;
+        if c <= 0.03928 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * canal(1) + 0.7152 * canal(3) + 0.0722 * canal(5)
+}
+
+#[test]
+fn texto_sobre_cada_acento_tiene_contraste_aa() {
+    for (clave, color, sobre) in usuarios::ACENTOS {
+        let (a, b) = (luminancia(color), luminancia(sobre));
+        let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+        assert!(ratio >= 4.5, "{clave}: {ratio:.2}");
+    }
+}

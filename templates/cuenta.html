@@ -11,7 +11,7 @@
 {% for muestra in muestras %}
 <label class="opcion-muestra">
 <input type="radio" name="acento" value="{{ muestra.clave }}"{% if muestra.clave == acento_actual %} checked{% endif %}>
-<span class="muestra" style="--color: {{ muestra.color }}" aria-hidden="true"></span>
+<span class="muestra" style="--color: {{ muestra.color() }}" aria-hidden="true"></span>
 {{ muestra.nombre }}
 </label>
 {% endfor %}

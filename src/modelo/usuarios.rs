@@ -30,13 +30,14 @@ pub enum ErrorUsuario {
 }
 
 /// Colores de acento disponibles: (clave, color, texto sobre el color).
+/// El texto sobre el color es el que da contraste ≥ 4.5:1 (WCAG AA).
 pub const ACENTOS: [(&str, &str, &str); 6] = [
     ("carmesi", "#e11d48", "#ffffff"),
-    ("violeta", "#8b5cf6", "#ffffff"),
+    ("violeta", "#8b5cf6", "#0b0b0f"),
     ("ambar", "#f59e0b", "#0b0b0f"),
-    ("azul", "#3b82f6", "#ffffff"),
+    ("azul", "#3b82f6", "#0b0b0f"),
     ("verde", "#10b981", "#0b0b0f"),
-    ("rosa", "#ec4899", "#ffffff"),
+    ("rosa", "#ec4899", "#0b0b0f"),
 ];
 
 /// Color y color de texto de un acento; una clave desconocida da carmesí.

@@ -26,39 +26,38 @@ struct Cuenta<'a> {
 
 struct Muestra {
     clave: &'static str,
-    color: &'static str,
     nombre: &'static str,
+}
+
+impl Muestra {
+    fn color(&self) -> &'static str {
+        usuarios::colores_acento(self.clave).0
+    }
 }
 
 const MUESTRAS: [Muestra; 6] = [
     Muestra {
         clave: "carmesi",
-        color: "#e11d48",
         nombre: "Carmesí",
     },
     Muestra {
         clave: "violeta",
-        color: "#8b5cf6",
         nombre: "Violeta",
     },
     Muestra {
         clave: "ambar",
-        color: "#f59e0b",
         nombre: "Ámbar",
     },
     Muestra {
         clave: "azul",
-        color: "#3b82f6",
         nombre: "Azul",
     },
     Muestra {
         clave: "verde",
-        color: "#10b981",
         nombre: "Verde",
     },
     Muestra {
         clave: "rosa",
-        color: "#ec4899",
         nombre: "Rosa",
     },
 ];

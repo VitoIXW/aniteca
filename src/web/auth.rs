@@ -153,7 +153,10 @@ impl FromRequestParts<Estado> for Sesion {
                     // El acento es solo estético: si falla, el de por defecto.
                     let acento = usuarios::acento(&estado.pool, usuario.id)
                         .await
-                        .unwrap_or_else(|_| "carmesi".to_owned());
+                        .unwrap_or_else(|error| {
+                            tracing::warn!(%error, "Error al leer el acento; se usa el de por defecto");
+                            "carmesi".to_owned()
+                        });
                     return Ok(Self {
                         usuario,
                         csrf,
