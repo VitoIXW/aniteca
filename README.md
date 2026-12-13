@@ -6,6 +6,14 @@ usuario y enterarte de los episodios nuevos. Está escrita en Rust (axum,
 askama, SQLite) y usa el script [ani-es](https://github.com/Zhuchii/ani-es)
 en modo `--json` para obtener episodios y enlaces de vídeo.
 
+> **Importante:** el ani-es original todavía no tiene el modo `--json`.
+> Mientras no se acepte el
+> [pull request](https://github.com/Zhuchii/ani-es/pull/21), Aniteca usa el
+> fork [VitoIXW/ani-es](https://github.com/VitoIXW/ani-es/tree/json-mode-pr),
+> rama `json-mode-pr`. La imagen Docker ya lo incluye (submódulo
+> `vendor/ani-es`); si ejecutas Aniteca sin Docker, usa ese fork, no el
+> original.
+
 > **Aviso.** Aniteca es una interfaz para sitios de terceros. No aloja,
 > almacena ni distribuye ningún contenido de vídeo: solo consulta esos sitios
 > mediante ani-es y reproduce en tu navegador los enlaces que ellos
@@ -119,8 +127,9 @@ Imagen local: `docker build -t aniteca .`
 
 El submódulo `vendor/ani-es` apunta al fork
 [VitoIXW/ani-es](https://github.com/VitoIXW/ani-es) (rama `json-mode-pr`),
-que añade el modo `--json` y se ha ofrecido al proyecto original como pull
-request. Un workflow semanal abre un issue si el original recibe cambios.
+que añade el modo `--json` y se ha ofrecido al proyecto original como
+[pull request](https://github.com/Zhuchii/ani-es/pull/21). Cuando se acepte,
+el submódulo pasará a apuntar al original. Un workflow semanal abre un issue si el original recibe cambios.
 
 ## Créditos
 
