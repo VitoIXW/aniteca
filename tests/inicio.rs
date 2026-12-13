@@ -56,6 +56,19 @@ async fn inicio_heroe_continuar() {
 }
 
 #[tokio::test]
+async fn heroe_tras_episodio_visto_no_muestra_tiempo() {
+    let (app, pool) = comun::app().await;
+    let (id, cookie) = usuario(&pool, "ana").await;
+    anime(&pool, "Una serie", 12).await;
+    progreso::marcar(&pool, id, "Una serie", 3, true)
+        .await
+        .unwrap();
+    let (_, html) = comun::html(&app, "/", Some(&cookie)).await;
+    assert!(html.contains("/ver?t=Una%20serie&#38;ep=4"));
+    assert!(!html.contains("te quedaste en"));
+}
+
+#[tokio::test]
 async fn inicio_filas_en_orden() {
     let (app, pool) = comun::app().await;
     let (id, cookie) = usuario(&pool, "ana").await;

@@ -1,6 +1,5 @@
-document.addEventListener('error', event => {
-  const imagen = event.target;
-  if (!(imagen instanceof HTMLImageElement)) return;
+// Portada rota: el cartel muestra el título; el héroe se queda con el fondo.
+function portadaRota(imagen) {
   if (imagen.closest('.cartel-imagen')) {
     const recuadro = document.createElement('span');
     recuadro.className = 'recuadro-titulo';
@@ -9,7 +8,17 @@ document.addEventListener('error', event => {
   } else if (imagen.closest('.heroe-fondo')) {
     imagen.remove();
   }
+}
+
+document.addEventListener('error', event => {
+  if (event.target instanceof HTMLImageElement) portadaRota(event.target);
 }, true);
+
+// Este script es «defer»: las portadas que fallaron antes de cargarlo no
+// dispararon el evento anterior, así que se revisan aquí.
+document.querySelectorAll('.cartel-imagen img, .heroe-fondo img').forEach(imagen => {
+  if (imagen.complete && imagen.naturalWidth === 0) portadaRota(imagen);
+});
 
 document.addEventListener('DOMContentLoaded', () => {
   const cargando = document.getElementById('cargando');

@@ -167,7 +167,7 @@ pub async fn pagina_inicio(
             accion_url,
             accion_texto: if es_nuevo { "Ver" } else { "Continuar" },
             episodio,
-            reloj: (!es_nuevo).then(|| reloj(fila.segundo)),
+            reloj: (!es_nuevo && fila.segundo > 0.0).then(|| reloj(fila.segundo)),
             nuevos: es_nuevo.then_some(fila.nuevos),
             generos,
         })

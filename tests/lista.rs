@@ -35,6 +35,23 @@ fn tiene(html: &str, titulo: &str) -> bool {
 }
 
 #[tokio::test]
+async fn todo_no_repite_un_titulo_en_dos_listas() {
+    let (app, pool) = comun::app().await;
+    let (id, cookie) = usuario(&pool, "ana").await;
+    preparar(&pool, id).await;
+    // Estado incoherente a propósito: el mismo título en Viendo y en Para ver luego.
+    sqlx::query(
+        "INSERT INTO para_ver_luego (usuario_id, titulo, desde) VALUES (?, 'Serie viendo', 0)",
+    )
+    .bind(id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (_, todo) = comun::html(&app, "/lista", Some(&cookie)).await;
+    assert_eq!(todo.matches("/anime?t=Serie%20viendo").count(), 1);
+}
+
+#[tokio::test]
 async fn lista_filtra() {
     let (app, pool) = comun::app().await;
     let (id, cookie) = usuario(&pool, "ana").await;
