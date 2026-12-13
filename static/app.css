@@ -247,12 +247,12 @@ a.chip:hover { background: var(--superficie-3); }
 
 @media (min-width: 700px) {
   .heroe { min-height: 480px; align-items: center; }
-  .heroe-fondo { left: 40%; }
-  .heroe::after {
-    background:
-      linear-gradient(90deg, var(--fondo) 38%, #0b0b0fcc 52%, #0b0b0f00 75%),
-      linear-gradient(180deg, #0b0b0f00 70%, var(--fondo) 100%);
+  .heroe-fondo {
+    left: 36%; background: transparent;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 45%);
+    mask-image: linear-gradient(90deg, transparent, #000 45%);
   }
+  .heroe::after { background: linear-gradient(180deg, #0b0b0f00 70%, var(--fondo) 100%); }
 }
 
 @keyframes aparecer { from { opacity: .4; } to { opacity: 1; } }

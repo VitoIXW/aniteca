@@ -6,41 +6,42 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
-use sqlx::Row;
 
 use super::{Contexto, Estado, auth::Sesion, error::AppError, pagina};
-use crate::modelo::nuevos;
+use crate::modelo::{animes, listas, nuevos};
 
-struct Nuevo {
-    titulo: String,
-    portada: Option<String>,
-    url: String,
-    cantidad: usize,
-}
-
-struct Continuacion {
+struct Heroe {
     titulo: String,
     portada: Option<String>,
     ficha_url: String,
-    ver_url: String,
-    episodio: u32,
-    reloj: String,
+    accion_url: String,
+    accion_texto: &'static str,
+    episodio: Option<u32>,
+    reloj: Option<String>,
+    nuevos: Option<u32>,
+    generos: Vec<String>,
 }
 
-struct Estreno {
+struct Cartel {
     titulo: String,
     portada: Option<String>,
     url: String,
+    subtitulo: Option<String>,
+    progreso: Option<u32>,
+    insignia: Option<String>,
+}
+
+struct Seccion {
+    titulo: &'static str,
+    carteles: Vec<Cartel>,
 }
 
 #[derive(Template)]
 #[template(path = "inicio.html")]
 struct PaginaInicio<'a> {
     ctx: Contexto<'a>,
-    nombre: &'a str,
-    nuevos: Vec<Nuevo>,
-    continuar: Vec<Continuacion>,
-    estrenos: Vec<Estreno>,
+    heroe: Option<Heroe>,
+    secciones: Vec<Seccion>,
 }
 
 fn codificar(titulo: &str) -> String {
@@ -57,7 +58,60 @@ fn reloj(segundos: f64) -> String {
     } else {
         0
     };
-    format!("{}:{:02}", total / 60, total % 60)
+    if total >= 3600 {
+        format!("{}:{:02}:{:02}", total / 3600, total / 60 % 60, total % 60)
+    } else {
+        format!("{}:{:02}", total / 60, total % 60)
+    }
+}
+
+fn porcentaje(segundo: f64, duracion: f64) -> Option<u32> {
+    (duracion.is_finite() && duracion > 0.0 && segundo.is_finite())
+        .then(|| (segundo / duracion * 100.0).round().clamp(0.0, 100.0) as u32)
+}
+
+fn cartel(fila: &listas::FilaAnime, tipo: &str, primer_nuevo: Option<u32>) -> Cartel {
+    let ficha_url = format!("/anime?t={}", codificar(&fila.titulo));
+    let url = match tipo {
+        "continuar" => format!(
+            "/ver?t={}&ep={}",
+            codificar(&fila.titulo),
+            fila.episodio.unwrap_or(1)
+        ),
+        "nuevos" => primer_nuevo
+            .map(|ep| format!("{ficha_url}#ep-{ep}"))
+            .unwrap_or_else(|| ficha_url.clone()),
+        _ => ficha_url,
+    };
+    Cartel {
+        titulo: fila.titulo.clone(),
+        portada: portada_segura(fila.portada.clone()),
+        url,
+        subtitulo: if matches!(tipo, "continuar" | "historial") {
+            fila.episodio.map(|ep| format!("Ep. {ep}"))
+        } else {
+            None
+        },
+        progreso: (tipo == "continuar")
+            .then(|| porcentaje(fila.segundo, fila.duracion))
+            .flatten(),
+        insignia: (tipo == "nuevos").then(|| texto_nuevos(fila.nuevos)),
+    }
+}
+
+fn seccion(
+    titulo: &'static str,
+    filas: &[listas::FilaAnime],
+    tipo: &str,
+    primeros_nuevos: &HashMap<String, u32>,
+) -> Option<Seccion> {
+    (!filas.is_empty()).then(|| Seccion {
+        titulo,
+        carteles: filas
+            .iter()
+            .map(|fila| cartel(fila, tipo, primeros_nuevos.get(&fila.titulo).copied()))
+            .collect(),
+    })
 }
 
 pub async fn pagina_inicio(
@@ -73,74 +127,85 @@ pub async fn pagina_inicio(
             .await;
     });
 
-    // Una consulta para toda la lista: el último progreso de cada anime se calcula en SQLite.
-    let filas = sqlx::query(
-        "WITH ultimo AS (SELECT titulo, episodio, segundo, visto, actualizado, ROW_NUMBER() OVER (PARTITION BY titulo ORDER BY actualizado DESC, episodio DESC) AS posicion FROM progreso WHERE usuario_id = ?) SELECT s.titulo, s.desde, a.total, a.portada, u.episodio, u.segundo, u.visto, u.actualizado FROM seguimientos s LEFT JOIN animes a ON a.titulo = s.titulo LEFT JOIN ultimo u ON u.titulo = s.titulo AND u.posicion = 1 WHERE s.usuario_id = ? ORDER BY COALESCE(u.actualizado, s.desde) DESC, s.titulo COLLATE NOCASE",
-    )
-    .bind(sesion.usuario.id)
-    .bind(sesion.usuario.id)
-    .fetch_all(&estado.pool)
-    .await?;
-
-    let mut continuar = Vec::new();
-    let mut estrenos = Vec::new();
-    let mut portadas = HashMap::new();
-    for fila in filas {
-        let titulo: String = fila.get("titulo");
-        let portada = portada_segura(fila.get("portada"));
-        portadas.insert(titulo.clone(), portada.clone());
-        let total = fila.get::<Option<i64>, _>("total").unwrap_or(0) as u32;
-        let ficha_url = format!("/anime?t={}", codificar(&titulo));
-        if total == 0 {
-            estrenos.push(Estreno {
-                titulo,
-                portada,
-                url: ficha_url,
-            });
-            continue;
-        }
-        let ultimo = fila.get::<Option<i64>, _>("episodio");
-        let (episodio, segundo) = match ultimo {
-            None => (1, 0.0),
-            Some(ep) if fila.get::<bool, _>("visto") => {
-                let ep = ep as u32;
-                if ep >= total {
-                    continue;
-                }
-                (ep + 1, 0.0)
-            }
-            Some(ep) => (ep as u32, fila.get("segundo")),
-        };
-        continuar.push(Continuacion {
-            ver_url: format!("/ver?t={}&ep={episodio}", codificar(&titulo)),
-            titulo,
-            portada,
-            ficha_url,
-            episodio,
-            reloj: reloj(segundo),
-        });
-    }
-
-    let nuevos = nuevos::de_usuario(&estado.pool, sesion.usuario.id)
+    let uid = sesion.usuario.id;
+    let continuar = listas::continuar_viendo(&estado.pool, uid, 21).await?;
+    let nuevos = listas::con_nuevos(&estado.pool, uid).await?;
+    let esperando = listas::esperando(&estado.pool, uid).await?;
+    let viendo = listas::viendo(&estado.pool, uid).await?;
+    let luego = listas::para_ver_luego(&estado.pool, uid).await?;
+    let historial = listas::historial(&estado.pool, uid, 20).await?;
+    let primeros_nuevos: HashMap<String, u32> = nuevos::de_usuario(&estado.pool, uid)
         .await?
         .into_iter()
-        .filter_map(|(titulo, episodios)| {
-            let primero = episodios.first()?;
-            Some(Nuevo {
-                url: format!("/anime?t={}#ep-{primero}", codificar(&titulo)),
-                portada: portadas.get(&titulo).cloned().flatten(),
-                titulo,
-                cantidad: episodios.len(),
-            })
-        })
+        .filter_map(|(titulo, episodios)| episodios.first().map(|ep| (titulo, *ep)))
         .collect();
+
+    let elegido = continuar
+        .first()
+        .map(|fila| (fila, false))
+        .or_else(|| nuevos.first().map(|fila| (fila, true)));
+    let heroe = if let Some((fila, es_nuevo)) = elegido {
+        let ficha_url = format!("/anime?t={}", codificar(&fila.titulo));
+        let episodio = if es_nuevo {
+            primeros_nuevos.get(&fila.titulo).copied()
+        } else {
+            fila.episodio
+        };
+        let accion_url = episodio
+            .map(|ep| format!("/ver?t={}&ep={ep}", codificar(&fila.titulo)))
+            .unwrap_or_else(|| ficha_url.clone());
+        let generos = animes::obtener(&estado.pool, &fila.titulo)
+            .await
+            .ok()
+            .flatten()
+            .map(|anime| anime.generos.into_iter().take(3).collect())
+            .unwrap_or_default();
+        Some(Heroe {
+            titulo: fila.titulo.clone(),
+            portada: portada_segura(fila.portada.clone()),
+            ficha_url,
+            accion_url,
+            accion_texto: if es_nuevo { "Ver" } else { "Continuar" },
+            episodio,
+            reloj: (!es_nuevo).then(|| reloj(fila.segundo)),
+            nuevos: es_nuevo.then_some(fila.nuevos),
+            generos,
+        })
+    } else {
+        None
+    };
+
+    let mut secciones = Vec::new();
+    let continuar_sin_heroe = if continuar.is_empty() {
+        &continuar[..]
+    } else {
+        &continuar[1..]
+    };
+    for (titulo, filas, tipo) in [
+        ("Continuar viendo", continuar_sin_heroe, "continuar"),
+        ("Episodios nuevos", nuevos.as_slice(), "nuevos"),
+        ("Esperando", esperando.as_slice(), "esperando"),
+        ("Viendo", viendo.as_slice(), "viendo"),
+        ("Para ver luego", luego.as_slice(), "luego"),
+        ("Historial", historial.as_slice(), "historial"),
+    ] {
+        if let Some(seccion) = seccion(titulo, filas, tipo, &primeros_nuevos) {
+            secciones.push(seccion);
+        }
+    }
 
     Ok(pagina(PaginaInicio {
         ctx: Contexto::sesion(&sesion).en("inicio"),
-        nombre: &sesion.usuario.nombre,
-        nuevos,
-        continuar,
-        estrenos,
+        heroe,
+        secciones,
     })
     .into_response())
+}
+
+fn texto_nuevos(cantidad: u32) -> String {
+    if cantidad == 1 {
+        "1 nuevo".to_owned()
+    } else {
+        format!("{cantidad} nuevos")
+    }
 }

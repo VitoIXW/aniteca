@@ -1,40 +1,53 @@
 {% extends "base.html" %}
 {% block contenido %}
-<h1>Hola, {{ nombre }}</h1>
-<form action="/buscar" method="get" class="buscador">
-  <label for="consulta">Buscar anime</label>
-  <div class="buscador-campos"><input id="consulta" name="q" type="search" placeholder="Busca un anime"><button type="submit">Buscar</button></div>
-</form>
-{% if nuevos.is_empty() && continuar.is_empty() && estrenos.is_empty() %}
-<p>Tu lista está vacía. Busca un anime para empezar.</p>
+{% if let Some(anime) = heroe %}
+<section class="heroe" aria-label="Continuar o ver anime">
+  <div class="heroe-fondo">
+    {% if let Some(portada) = anime.portada %}<img src="{{ portada }}" alt="" referrerpolicy="no-referrer" fetchpriority="high">{% endif %}
+  </div>
+  <div class="heroe-texto">
+    <h1>{{ anime.titulo }}</h1>
+    <div class="heroe-meta">
+      {% if let Some(ep) = anime.episodio %}<span class="rotulo-ep"><small>EP</small> {{ ep }}</span>{% endif %}
+      {% if let Some(reloj) = anime.reloj %}<span class="tiempo">te quedaste en {{ reloj }}</span>{% endif %}
+      {% if let Some(cantidad) = anime.nuevos %}<span class="etiqueta acento">{{ cantidad }} {% if *cantidad == 1 %}nuevo{% else %}nuevos{% endif %}</span>{% endif %}
+      {% for genero in anime.generos %}<span class="etiqueta">{{ genero }}</span>{% endfor %}
+    </div>
+    <div class="heroe-acciones">
+      <a class="boton boton-principal" href="{{ anime.accion_url }}"><svg class="icono" aria-hidden="true"><use href="#i-reproducir"/></svg>{{ anime.accion_texto }}</a>
+      <a class="boton" href="{{ anime.ficha_url }}"><svg class="icono" aria-hidden="true"><use href="#i-info"/></svg>Ficha</a>
+    </div>
+  </div>
+</section>
 {% endif %}
-{% if !nuevos.is_empty() %}
-<section><h2>Episodios nuevos</h2><ul class="resultados">
-{% for anime in nuevos %}
-<li class="resultado">
-{% if let Some(portada) = anime.portada %}<img src="{{ portada }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}
-<div><a href="{{ anime.url }}">{{ anime.titulo }}</a><p>{{ anime.cantidad }} {% if anime.cantidad == 1 %}episodio nuevo{% else %}episodios nuevos{% endif %}</p></div>
-<form method="post" action="/anime/descartar-nuevos"><input type="hidden" name="t" value="{{ anime.titulo }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><input type="hidden" name="retorno" value="inicio"><button type="submit">Descartar</button></form>
-</li>
-{% endfor %}</ul></section>
+{% if heroe.is_none() && secciones.is_empty() %}
+<div class="vacio">
+  <p>Tu lista está vacía. Busca un anime para empezar.</p>
+  <a class="boton boton-principal" href="/buscar"><svg class="icono" aria-hidden="true"><use href="#i-buscar"/></svg>Buscar anime</a>
+</div>
 {% endif %}
-{% if !continuar.is_empty() %}
-<section><h2>Continuar viendo</h2><ul class="resultados">
-{% for anime in continuar %}
-<li class="resultado">
-{% if let Some(portada) = anime.portada %}<img src="{{ portada }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}
-<div><a href="{{ anime.ficha_url }}">{{ anime.titulo }}</a><p>ep. {{ anime.episodio }} · {{ anime.reloj }}</p></div>
-<a class="boton boton-principal" href="{{ anime.ver_url }}">Continuar</a>
-</li>
-{% endfor %}</ul></section>
-{% endif %}
-{% if !estrenos.is_empty() %}
-<section><h2>Estrenos esperados</h2><ul class="resultados">
-{% for anime in estrenos %}
-<li class="resultado">
-{% if let Some(portada) = anime.portada %}<img src="{{ portada }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}
-<a href="{{ anime.url }}">{{ anime.titulo }}</a>
-</li>
-{% endfor %}</ul></section>
-{% endif %}
+{% for seccion in secciones %}
+<section class="seccion">
+  <h2>{{ seccion.titulo }}</h2>
+  <ul class="fila">
+    {% for anime in seccion.carteles %}
+    <li>
+      <a class="cartel" href="{{ anime.url }}">
+        <div class="cartel-imagen">
+          {% if let Some(portada) = anime.portada %}
+          <img src="{{ portada }}" alt="" data-titulo="{{ anime.titulo }}" loading="lazy" referrerpolicy="no-referrer">
+          {% else %}
+          <span class="recuadro-titulo">{{ anime.titulo }}</span>
+          {% endif %}
+          {% if let Some(insignia) = anime.insignia %}<span class="insignia">{{ insignia }}</span>{% endif %}
+          {% if let Some(porcentaje) = anime.progreso %}<span class="progreso"><span style="width: {{ porcentaje }}%"></span></span>{% endif %}
+        </div>
+        <span class="cartel-titulo">{{ anime.titulo }}</span>
+        {% if let Some(subtitulo) = anime.subtitulo %}<span class="cartel-sub">{{ subtitulo }}</span>{% endif %}
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endfor %}
 {% endblock %}

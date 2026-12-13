@@ -1,3 +1,16 @@
+document.addEventListener('error', event => {
+  const imagen = event.target;
+  if (!(imagen instanceof HTMLImageElement)) return;
+  if (imagen.closest('.cartel-imagen')) {
+    const recuadro = document.createElement('span');
+    recuadro.className = 'recuadro-titulo';
+    recuadro.textContent = imagen.dataset.titulo || '';
+    imagen.replaceWith(recuadro);
+  } else if (imagen.closest('.heroe-fondo')) {
+    imagen.remove();
+  }
+}, true);
+
 document.addEventListener('DOMContentLoaded', () => {
   const cargando = document.getElementById('cargando');
   document.addEventListener('submit', event => {
