@@ -86,9 +86,11 @@ Si sirves Aniteca detrás de un proxy con HTTPS, activa
 | `ANITECA_TIMEOUT_SEG` | `20` | Tiempo máximo, en segundos, de una consulta a ani-es pedida por un usuario. |
 | `ANITECA_TIMEOUT_AUTO_SEG` | `60` | Tiempo máximo, en segundos, de una consulta automática. |
 | `ANITECA_COOKIE_SEGURA` | `false` | Marca la cookie de sesión como `Secure` (solo HTTPS). |
-| `ANITECA_METADATOS` | `true` | Descarga portadas y sinopsis de servicios públicos de metadatos; `false` lo desactiva. |
+| `ANITECA_METADATOS` | `true` | Lee portada, sinopsis y estado de las páginas de JKAnime; `false` lo desactiva. |
 | `TZ` | `UTC` | Zona horaria del contenedor; determina la hora de la comprobación diaria. |
 | `RUST_LOG` | `info` | Nivel de registros. |
+
+El navegador carga las portadas y el vídeo directamente desde los servidores de JKAnime.
 
 ## Nota sobre IPv6
 

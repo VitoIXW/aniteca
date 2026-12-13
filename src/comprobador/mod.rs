@@ -40,6 +40,7 @@ pub enum Cambio {
 }
 
 fn error_db(error: sqlx::Error) -> FuenteError {
+    tracing::error!(%error, "Error de base de datos al comprobar anime");
     FuenteError::Fallo(format!("base de datos: {error}"))
 }
 

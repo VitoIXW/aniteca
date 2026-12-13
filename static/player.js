@@ -67,7 +67,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     video.removeAttribute('src');
     video.load();
-    const esHls = tipo === 'hls' || url.split('?')[0].endsWith('.m3u8');
+    const esHls = /mpegurl/i.test(tipo) || url.split('?')[0].endsWith('.m3u8');
     if (!esHls) {
       video.src = url;
       return;

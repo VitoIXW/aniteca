@@ -122,6 +122,38 @@ async fn entrar_errores_y_limite_de_intentos() {
 }
 
 #[tokio::test]
+async fn entrar_rechaza_nombre_largo_sin_crear_intento() {
+    use aniteca::{
+        config::Config,
+        fuente::{cache::ConCache, falsa::FuenteFalsa},
+        web::{Estado, Intentos, router},
+    };
+    use std::sync::Arc;
+    let pool = db::en_memoria().await;
+    let intentos = Arc::new(Intentos::default());
+    let fuente = Arc::new(FuenteFalsa::new());
+    let app = router(Estado {
+        config: Arc::new(Config::desde(|_| None).unwrap()),
+        pool,
+        intentos: intentos.clone(),
+        fuente: Arc::new(ConCache::new(fuente.clone(), fuente)),
+        cliente: aniteca::metadatos::cliente(),
+        comprobador: aniteca::comprobador::Comprobador::new(),
+    });
+    let respuesta = post(
+        &app,
+        "/entrar",
+        "nombre=abcdefghijklmnopqrstuvwxyzabcdefg&contrasena=clave-segura",
+        None,
+    )
+    .await;
+    assert_eq!(respuesta.status(), StatusCode::OK);
+    let cuerpo = respuesta.into_body().collect().await.unwrap().to_bytes();
+    assert!(String::from_utf8_lossy(&cuerpo).contains("Usuario o contraseña incorrectos"));
+    assert_eq!(intentos.cantidad(), 0);
+}
+
+#[tokio::test]
 async fn salir_exige_csrf_y_revoca_cookie() {
     let (app, pool) = comun::app().await;
     usuarios::crear(&pool, "ana", "clave-segura", false)
@@ -191,6 +223,27 @@ async fn sesion_guarda_hash_y_caduca() {
         .unwrap();
     assert!(sesiones::buscar(&pool, &token).await.unwrap().is_none());
     sesiones::borrar(&pool, &token).await.unwrap();
+}
+
+#[tokio::test]
+async fn crear_sesion_purga_las_caducadas() {
+    let pool = db::en_memoria().await;
+    let id = usuarios::crear(&pool, "ana", "clave-segura", false)
+        .await
+        .unwrap();
+    let (caducada, _) = sesiones::crear(&pool, id).await.unwrap();
+    sqlx::query("UPDATE sesiones SET caduca = unixepoch() - 1")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (vigente, _) = sesiones::crear(&pool, id).await.unwrap();
+    assert!(sesiones::buscar(&pool, &caducada).await.unwrap().is_none());
+    assert!(sesiones::buscar(&pool, &vigente).await.unwrap().is_some());
+    let cuenta: i64 = sqlx::query_scalar("SELECT count(*) FROM sesiones")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(cuenta, 1);
 }
 
 #[tokio::test]

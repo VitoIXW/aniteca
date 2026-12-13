@@ -240,6 +240,9 @@ pub async fn api_progreso(
     .await
     {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(_) => error(StatusCode::INTERNAL_SERVER_ERROR, "Error de base de datos"),
+        Err(fallo) => {
+            let _ = AppError::from(fallo);
+            error(StatusCode::INTERNAL_SERVER_ERROR, "Error de base de datos")
+        }
     }
 }

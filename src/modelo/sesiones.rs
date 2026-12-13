@@ -17,6 +17,9 @@ fn resumen(token: &str) -> String {
 pub async fn crear(pool: &SqlitePool, usuario_id: i64) -> Result<(String, String), sqlx::Error> {
     let token = URL_SAFE_NO_PAD.encode(random::<[u8; 32]>());
     let csrf = URL_SAFE_NO_PAD.encode(random::<[u8; 32]>());
+    sqlx::query("DELETE FROM sesiones WHERE caduca <= unixepoch()")
+        .execute(pool)
+        .await?;
     sqlx::query("INSERT INTO sesiones(token_hash, usuario_id, csrf, caduca) VALUES (?, ?, ?, unixepoch() + ?)")
         .bind(resumen(&token)).bind(usuario_id).bind(&csrf).bind(DURACION)
         .execute(pool).await?;

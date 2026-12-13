@@ -201,7 +201,14 @@ async fn crear_admin(
     }
     let id = usuarios::crear_admin_inicial(&estado.pool, &datos.nombre, &datos.contrasena)
         .await
-        .map_err(|_| AppError(StatusCode::BAD_REQUEST, "Datos de usuario inválidos"))?
+        .map_err(|error| {
+            if let usuarios::ErrorUsuario::Db(ref detalle) = error {
+                tracing::error!(%detalle, "Error al crear admin inicial");
+                AppError(StatusCode::INTERNAL_SERVER_ERROR, "Error de base de datos")
+            } else {
+                AppError(StatusCode::BAD_REQUEST, "Datos de usuario inválidos")
+            }
+        })?
         .ok_or(AppError(
             StatusCode::FORBIDDEN,
             "La configuración inicial ya terminó",
@@ -235,6 +242,13 @@ async fn entrar(
     State(estado): State<Estado>,
     Form(datos): Form<Credenciales>,
 ) -> Result<Response, AppError> {
+    if datos.nombre.chars().count() > 32 {
+        return Ok(pagina(Entrada {
+            ctx: Contexto::anonimo(),
+            mensaje: "Usuario o contraseña incorrectos",
+        })
+        .into_response());
+    }
     let Some(intento) = estado.intentos.iniciar(&datos.nombre) else {
         return Err(AppError(
             StatusCode::TOO_MANY_REQUESTS,

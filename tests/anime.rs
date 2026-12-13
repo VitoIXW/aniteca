@@ -136,6 +136,44 @@ async fn busca_y_codifica_titulos() {
 }
 
 #[tokio::test]
+async fn busqueda_quita_guiones_iniciales_antes_de_consultar() {
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("Naruto", 2, "tv"));
+    let (app, _, cookie, _) = app(fuente.clone(), false).await;
+    for consulta in ["---Naruto", "---%20-Naruto"] {
+        let (estado, html) = get(&app, &format!("/buscar?q={consulta}"), &cookie).await;
+        assert_eq!(estado, StatusCode::OK);
+        assert!(html.contains("/anime?t=Naruto"), "{consulta}");
+    }
+    assert_eq!(fuente.llamadas_buscar(), 1);
+}
+
+#[tokio::test]
+async fn rutas_con_titulo_que_empieza_por_guion_devuelven_400() {
+    let fuente = Arc::new(FuenteFalsa::new());
+    let (app, _, cookie, _) = app(fuente.clone(), false).await;
+    for ruta in ["/anime?t=-x", "/ver?t=-x&ep=1", "/api/video?t=-x&ep=1"] {
+        assert_eq!(
+            get(&app, ruta, &cookie).await.0,
+            StatusCode::BAD_REQUEST,
+            "{ruta}"
+        );
+    }
+    let csrf = csrf(&get(&app, "/", &cookie).await.1);
+    assert_eq!(
+        post(
+            &app,
+            "/anime/viendo",
+            &cookie,
+            &format!("csrf={csrf}&t=-x&valor=1")
+        )
+        .await
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(fuente.llamadas_episodios(), 0);
+}
+
+#[tokio::test]
 async fn ficha_recibe_titulos_codificados_y_escapa_html() {
     let fuente = Arc::new(
         FuenteFalsa::new()

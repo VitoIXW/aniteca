@@ -1,5 +1,7 @@
 use std::{
+    io::Write,
     path::PathBuf,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -62,6 +64,44 @@ fn limites(tiempo: Duration) -> Limites {
         tiempo,
         tiempo_auto: tiempo,
     }
+}
+
+#[tokio::test]
+async fn fallos_de_ani_es_registran_operacion_titulo_codigo_y_stderr() {
+    struct Escritor(Arc<Mutex<Vec<u8>>>);
+    impl Write for Escritor {
+        fn write(&mut self, datos: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(datos);
+            Ok(datos.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let salida = Arc::new(Mutex::new(Vec::new()));
+    let copia = salida.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .without_time()
+        .with_ansi(false)
+        .with_writer(move || Escritor(copia.clone()))
+        .finish();
+    tracing::subscriber::set_global_default(subscriber).unwrap();
+    let e = Entorno::nuevo();
+    let f = e.fuente("error4", limites(Duration::from_secs(2)));
+    let _ = f.buscar("consulta").await;
+    let _ = f.episodios("Serie").await;
+    let _ = f.video("Serie", 1).await;
+    let lento = e.fuente("lento", limites(Duration::from_millis(50)));
+    let _ = lento.buscar("consulta lenta").await;
+    let registro = String::from_utf8(salida.lock().unwrap().clone()).unwrap();
+    for operacion in ["buscar", "episodios", "video"] {
+        assert!(registro.contains(operacion), "{registro}");
+    }
+    assert!(registro.contains("consulta"), "{registro}");
+    assert!(registro.contains("Serie"), "{registro}");
+    assert!(registro.contains("codigo_salida=4"), "{registro}");
+    assert!(registro.contains("mensaje final"), "{registro}");
+    assert!(registro.contains("tiempo agotado"), "{registro}");
 }
 
 #[tokio::test]

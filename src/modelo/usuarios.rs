@@ -4,6 +4,9 @@ use argon2::{
 };
 use sqlx::{Row, SqlitePool};
 use thiserror::Error;
+use tokio::sync::Semaphore;
+
+static ARGON: Semaphore = Semaphore::const_new(2);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Usuario {
@@ -32,6 +35,8 @@ fn validar_contrasena(contrasena: &str) -> Result<(), ErrorUsuario> {
 }
 
 fn hash_sincrono(contrasena: &str) -> String {
+    #[cfg(test)]
+    let _observacion = pruebas_argon::Observacion::nueva();
     Argon2::default()
         .hash_password(contrasena.as_bytes())
         .expect("Argon2id puede generar hash")
@@ -40,9 +45,13 @@ fn hash_sincrono(contrasena: &str) -> String {
 
 async fn hash(contrasena: &str) -> String {
     let contrasena = contrasena.to_owned();
-    tokio::task::spawn_blocking(move || hash_sincrono(&contrasena))
-        .await
-        .expect("tarea Argon2 disponible")
+    let permiso = ARGON.acquire().await.expect("semáforo Argon2 disponible");
+    tokio::task::spawn_blocking(move || {
+        let _permiso = permiso;
+        hash_sincrono(&contrasena)
+    })
+    .await
+    .expect("tarea Argon2 disponible")
 }
 
 fn validar_nombre(nombre: &str) -> Result<(), ErrorUsuario> {
@@ -120,7 +129,11 @@ pub async fn verificar(
     };
     let hash_guardado: String = fila.get("hash");
     let contrasena = contrasena.to_owned();
+    let permiso = ARGON.acquire().await.expect("semáforo Argon2 disponible");
     let valido = tokio::task::spawn_blocking(move || {
+        let _permiso = permiso;
+        #[cfg(test)]
+        let _observacion = pruebas_argon::Observacion::nueva();
         PasswordHash::new(&hash_guardado)
             .map(|hash| {
                 Argon2::default()
@@ -183,4 +196,46 @@ pub async fn hay_usuarios(pool: &SqlitePool) -> Result<bool, sqlx::Error> {
         .fetch_one(pool)
         .await?;
     Ok(cuenta > 0)
+}
+
+#[cfg(test)]
+mod pruebas_argon {
+    use super::*;
+    use std::{
+        sync::atomic::{AtomicUsize, Ordering},
+        time::Duration,
+    };
+
+    static ACTIVOS: AtomicUsize = AtomicUsize::new(0);
+    static MAXIMO: AtomicUsize = AtomicUsize::new(0);
+
+    pub struct Observacion;
+
+    impl Observacion {
+        pub fn nueva() -> Self {
+            let activos = ACTIVOS.fetch_add(1, Ordering::SeqCst) + 1;
+            MAXIMO.fetch_max(activos, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(75));
+            Self
+        }
+    }
+
+    impl Drop for Observacion {
+        fn drop(&mut self) {
+            ACTIVOS.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    #[tokio::test]
+    async fn argon2_no_supera_dos_operaciones_simultaneas() {
+        MAXIMO.store(0, Ordering::SeqCst);
+        let mut tareas = Vec::new();
+        for _ in 0..6 {
+            tareas.push(tokio::spawn(hash("clave-segura")));
+        }
+        for tarea in tareas {
+            tarea.await.unwrap();
+        }
+        assert!(MAXIMO.load(Ordering::SeqCst) <= 2);
+    }
 }

@@ -114,6 +114,11 @@ pub(crate) fn validar_titulo(titulo: &str) -> Result<(), AppError> {
             StatusCode::BAD_REQUEST,
             "Falta el título del anime",
         ))
+    } else if titulo.starts_with('-') {
+        Err(AppError(
+            StatusCode::BAD_REQUEST,
+            "Título de anime inválido",
+        ))
     } else {
         Ok(())
     }
@@ -143,7 +148,10 @@ pub async fn buscar(
     sesion: Sesion,
     Query(datos): Query<Consulta>,
 ) -> Result<Response, AppError> {
-    let consulta = datos.q.trim();
+    let consulta = datos
+        .q
+        .trim()
+        .trim_start_matches(|c: char| c == '-' || c.is_whitespace());
     let titulos = if consulta.is_empty() {
         Vec::new()
     } else {

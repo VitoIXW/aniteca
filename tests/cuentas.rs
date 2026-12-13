@@ -42,6 +42,46 @@ async fn texto(respuesta: Response) -> String {
 }
 
 #[tokio::test]
+async fn cuenta_y_admin_rechazan_post_sin_csrf_y_usuario_no_admin() {
+    let (app, pool) = comun::app().await;
+    usuarios::crear(&pool, "admin", "clave-segura", true)
+        .await
+        .unwrap();
+    usuarios::crear(&pool, "ana", "clave-segura", false)
+        .await
+        .unwrap();
+    let admin = comun::entrar(&app, "admin", "clave-segura").await;
+    let ana = comun::entrar(&app, "ana", "clave-segura").await;
+    assert_eq!(
+        post(
+            &app,
+            "/cuenta/contrasena",
+            "actual=clave-segura&nueva=otra-clave&repetir=otra-clave",
+            &ana
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    for (ruta, cuerpo) in [
+        ("/admin/usuarios", "nombre=luis&contrasena=clave-larga"),
+        ("/admin/usuarios/borrar", "id=2"),
+        ("/admin/usuarios/restablecer", "id=2&contrasena=clave-larga"),
+    ] {
+        assert_eq!(
+            post(&app, ruta, cuerpo, &admin).await.status(),
+            StatusCode::FORBIDDEN,
+            "{ruta} sin CSRF"
+        );
+        assert_eq!(
+            post(&app, ruta, cuerpo, &ana).await.status(),
+            StatusCode::FORBIDDEN,
+            "{ruta} de usuario normal"
+        );
+    }
+}
+
+#[tokio::test]
 async fn cuenta_cambia_contrasena_y_rechaza_actual_incorrecta() {
     let (app, pool) = comun::app().await;
     usuarios::crear(&pool, "ana", "clave-vieja", false)

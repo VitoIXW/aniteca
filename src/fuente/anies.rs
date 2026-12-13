@@ -10,6 +10,33 @@ use tokio::{
 
 use super::{Episodios, Fuente, FuenteError, Video};
 
+fn registrar_fallo(
+    argumentos: &[&str],
+    codigo_salida: Option<i32>,
+    detalle: &str,
+    error: FuenteError,
+) -> FuenteError {
+    tracing::warn!(
+        operacion = argumentos[0],
+        texto = argumentos.get(1).copied().unwrap_or(""),
+        codigo_salida = codigo_salida.unwrap_or(-1),
+        stderr = detalle,
+        %error,
+        "Fallo de ani-es"
+    );
+    error
+}
+
+fn fallo_generico(argumentos: &[&str], error: impl ToString) -> FuenteError {
+    let detalle = error.to_string();
+    registrar_fallo(
+        argumentos,
+        None,
+        &detalle,
+        FuenteError::Fallo(detalle.clone()),
+    )
+}
+
 struct GrupoProceso {
     pid: libc::pid_t,
     activo: bool,
@@ -127,7 +154,7 @@ impl AniEs {
                     .clone()
                     .acquire_owned()
                     .await
-                    .map_err(|e| FuenteError::Fallo(e.to_string()))?,
+                    .map_err(|e| fallo_generico(argumentos, e))?,
             )
         } else {
             None
@@ -137,9 +164,9 @@ impl AniEs {
             .clone()
             .acquire_owned()
             .await
-            .map_err(|e| FuenteError::Fallo(e.to_string()))?;
-        let home = tempfile::tempdir().map_err(|e| FuenteError::Fallo(e.to_string()))?;
-        let tmp = tempfile::tempdir().map_err(|e| FuenteError::Fallo(e.to_string()))?;
+            .map_err(|e| fallo_generico(argumentos, e))?;
+        let home = tempfile::tempdir().map_err(|e| fallo_generico(argumentos, e))?;
+        let tmp = tempfile::tempdir().map_err(|e| fallo_generico(argumentos, e))?;
         let mut comando = Command::new(&self.script);
         for (clave, valor) in &self.entorno {
             comando.env(clave, valor);
@@ -159,9 +186,7 @@ impl AniEs {
         } else {
             self.limites.tiempo
         };
-        let proceso = comando
-            .spawn()
-            .map_err(|e| FuenteError::Fallo(e.to_string()))?;
+        let proceso = comando.spawn().map_err(|e| fallo_generico(argumentos, e))?;
         let mut grupo = GrupoProceso::nuevo(proceso);
         let mut stdout = grupo.proceso().stdout.take().expect("stdout conectado");
         let mut stderr = grupo.proceso().stderr.take().expect("stderr conectado");
@@ -178,33 +203,58 @@ impl AniEs {
             match tokio::time::timeout(tiempo, ejecucion).await {
                 Ok(resultado) => resultado,
                 Err(_) => {
-                    let termino_bien = grupo
+                    let estado_terminado = grupo
                         .proceso()
                         .try_wait()
-                        .map_err(|e| FuenteError::Fallo(e.to_string()))?
+                        .map_err(|e| fallo_generico(argumentos, e))?;
+                    let termino_bien = estado_terminado
+                        .as_ref()
                         .is_some_and(|estado| estado.success());
-                    grupo
-                        .matar()
-                        .map_err(|e| FuenteError::Fallo(e.to_string()))?;
+                    let codigo_salida = estado_terminado.and_then(|estado| estado.code());
+                    grupo.matar().map_err(|e| fallo_generico(argumentos, e))?;
                     grupo
                         .proceso()
                         .wait()
                         .await
-                        .map_err(|e| FuenteError::Fallo(e.to_string()))?;
+                        .map_err(|e| fallo_generico(argumentos, e))?;
                     grupo.dejar_proceso_recogido();
                     return if termino_bien {
-                        Err(FuenteError::Fallo(
-                            "La salida de ani-es no se cerró dentro del plazo".into(),
+                        Err(registrar_fallo(
+                            argumentos,
+                            codigo_salida,
+                            "tiempo agotado",
+                            FuenteError::Fallo(
+                                "La salida de ani-es no se cerró dentro del plazo".into(),
+                            ),
                         ))
                     } else {
-                        Err(FuenteError::TiempoAgotado)
+                        Err(registrar_fallo(
+                            argumentos,
+                            codigo_salida,
+                            "tiempo agotado",
+                            FuenteError::TiempoAgotado,
+                        ))
                     };
                 }
             };
-        let estado = estado.map_err(|e| FuenteError::Fallo(e.to_string()))?;
+        let estado = estado.map_err(|e| fallo_generico(argumentos, e))?;
         grupo.dejar_proceso_recogido();
-        lectura_stdout.map_err(|e| FuenteError::Fallo(e.to_string()))?;
-        lectura_stderr.map_err(|e| FuenteError::Fallo(e.to_string()))?;
+        lectura_stdout.map_err(|e| {
+            registrar_fallo(
+                argumentos,
+                estado.code(),
+                &e.to_string(),
+                FuenteError::Fallo(e.to_string()),
+            )
+        })?;
+        lectura_stderr.map_err(|e| {
+            registrar_fallo(
+                argumentos,
+                estado.code(),
+                &e.to_string(),
+                FuenteError::Fallo(e.to_string()),
+            )
+        })?;
         if !estado.success() {
             let stderr = String::from_utf8_lossy(&error);
             let mensaje = stderr
@@ -213,14 +263,26 @@ impl AniEs {
                 .next_back()
                 .unwrap_or("Sin detalles")
                 .to_owned();
-            return Err(match estado.code() {
+            let fallo = match estado.code() {
                 Some(2) => FuenteError::Uso(mensaje),
                 Some(3) => FuenteError::NoEncontrado(mensaje),
                 _ => FuenteError::Fallo(mensaje),
-            });
+            };
+            return Err(registrar_fallo(argumentos, estado.code(), &stderr, fallo));
         }
-        serde_json::from_slice(&salida)
-            .map_err(|e| FuenteError::Fallo(format!("JSON inválido de ani-es: {e}")))
+        serde_json::from_slice(&salida).map_err(|e| {
+            let detalle = if error.is_empty() {
+                e.to_string()
+            } else {
+                String::from_utf8_lossy(&error).into_owned()
+            };
+            registrar_fallo(
+                argumentos,
+                estado.code(),
+                &detalle,
+                FuenteError::Fallo(format!("JSON inválido de ani-es: {e}")),
+            )
+        })
     }
 }
 

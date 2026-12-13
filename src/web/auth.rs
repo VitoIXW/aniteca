@@ -76,10 +76,21 @@ impl Drop for Intento<'_> {
 }
 
 impl Intentos {
+    pub fn cantidad(&self) -> usize {
+        self.0.lock().unwrap().len()
+    }
+
     pub fn iniciar(&self, nombre: &str) -> Option<Intento<'_>> {
         let mut mapa = self.0.lock().unwrap();
         let clave = nombre.to_lowercase();
         let ahora = Instant::now();
+        if mapa.len() >= 1000 {
+            mapa.retain(|_, registro| {
+                registro.en_curso > 0
+                    || registro.bloqueado_hasta.is_some_and(|hasta| ahora < hasta)
+                    || ahora.duration_since(registro.desde) < Duration::from_secs(15 * 60)
+            });
+        }
         let registro = mapa.entry(clave.clone()).or_insert(Registro {
             fallos: 0,
             en_curso: 0,
@@ -135,7 +146,8 @@ impl FromRequestParts<Estado> for Sesion {
             match sesiones::buscar(&estado.pool, &token).await {
                 Ok(Some((usuario, csrf))) => return Ok(Self { usuario, csrf }),
                 Ok(None) => {}
-                Err(_) => {
+                Err(error) => {
+                    tracing::error!(%error, "Error al consultar sesión");
                     if parts.uri.path().starts_with("/api/") {
                         return Err((
                             StatusCode::INTERNAL_SERVER_ERROR,
@@ -161,7 +173,8 @@ impl FromRequestParts<Estado> for Sesion {
         let destino = match crate::modelo::usuarios::hay_usuarios(&estado.pool).await {
             Ok(true) => "/entrar",
             Ok(false) => "/configuracion-inicial",
-            Err(_) => {
+            Err(error) => {
+                tracing::error!(%error, "Error al consultar usuarios");
                 return Err(
                     AppError(StatusCode::INTERNAL_SERVER_ERROR, "Error de base de datos")
                         .into_response(),
@@ -204,5 +217,34 @@ pub fn comprobar_csrf(sesion: &Sesion, recibido: &str) -> Result<(), AppError> {
         Ok(())
     } else {
         Err(AppError(StatusCode::FORBIDDEN, "Token CSRF inválido"))
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn poda_intentos_antiguos_al_superar_mil_entradas() {
+        let intentos = Intentos::default();
+        let antiguo = Instant::now() - Duration::from_secs(16 * 60);
+        {
+            let mut mapa = intentos.0.lock().unwrap();
+            for n in 0..1001 {
+                mapa.insert(
+                    format!("usuario{n}"),
+                    Registro {
+                        fallos: 1,
+                        en_curso: 0,
+                        desde: antiguo,
+                        bloqueado_hasta: None,
+                    },
+                );
+            }
+        }
+        let intento = intentos.iniciar("ana").unwrap();
+        let cantidad = intentos.0.lock().unwrap().len();
+        assert_eq!(cantidad, 1);
+        intento.fallo();
     }
 }

@@ -75,10 +75,13 @@ pub async fn crear(
         Err(usuarios::ErrorUsuario::ContrasenaCorta) => {
             mostrar(&estado, &sesion, "La contraseña es demasiado corta").await
         }
-        Err(usuarios::ErrorUsuario::Db(_)) => Err(AppError(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Error al crear el usuario",
-        )),
+        Err(usuarios::ErrorUsuario::Db(error)) => {
+            tracing::error!(%error, "Error al crear usuario");
+            Err(AppError(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Error al crear el usuario",
+            ))
+        }
     }
 }
 
@@ -130,7 +133,8 @@ pub async fn restablecer(
         Err(usuarios::ErrorUsuario::ContrasenaCorta) => {
             return mostrar(&estado, &sesion, "La contraseña es demasiado corta").await;
         }
-        Err(_) => {
+        Err(error) => {
+            tracing::error!(%error, "Error al restablecer contraseña");
             return Err(AppError(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Error al restablecer la contraseña",

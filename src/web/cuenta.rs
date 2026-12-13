@@ -71,10 +71,13 @@ pub async fn cambiar(
             usuarios::ErrorUsuario::ContrasenaCorta => {
                 Ok(mostrar(&sesion, "La contraseña es demasiado corta"))
             }
-            _ => Err(AppError(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Error al cambiar la contraseña",
-            )),
+            otro => {
+                tracing::error!(%otro, "Error al cambiar contraseña");
+                Err(AppError(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Error al cambiar la contraseña",
+                ))
+            }
         };
     }
     sqlx::query("DELETE FROM sesiones WHERE usuario_id = ?")
