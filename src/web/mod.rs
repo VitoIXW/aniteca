@@ -1,16 +1,208 @@
+pub mod auth;
+pub mod error;
+
 use std::sync::Arc;
 
-use axum::{Router, routing::get};
+use axum::{
+    Router,
+    extract::{Form, State},
+    http::{HeaderValue, StatusCode, header},
+    response::{Html, IntoResponse, Redirect, Response},
+    routing::{get, post},
+};
+use serde::Deserialize;
+use sqlx::SqlitePool;
 
-use crate::config::Config;
+use crate::{
+    config::Config,
+    modelo::{sesiones, usuarios},
+};
+use auth::{Sesion, comprobar_csrf};
+use error::AppError;
+
+pub use auth::Intentos;
 
 #[derive(Clone)]
 pub struct Estado {
     pub config: Arc<Config>,
+    pub pool: SqlitePool,
+    pub intentos: Arc<Intentos>,
 }
 
 pub fn router(estado: Estado) -> Router {
     Router::new()
         .route("/salud", get(|| async { "ok" }))
+        .route("/", get(inicio))
+        .route(
+            "/configuracion-inicial",
+            get(configuracion_inicial).post(crear_admin),
+        )
+        .route("/entrar", get(pagina_entrar).post(entrar))
+        .route("/salir", post(salir))
         .with_state(estado)
+}
+
+fn pagina(contenido: String, sesion: Option<&Sesion>) -> Html<String> {
+    let nav = sesion.map_or(String::new(), |s| {
+        let usuarios = if s.usuario.es_admin { "<a href=\"/usuarios\">Usuarios</a>" } else { "" };
+        format!("<nav><a href=\"/\">Inicio</a><a href=\"/buscar\">Buscar</a><a href=\"/cuenta\">Cuenta</a>{usuarios}<form method=\"post\" action=\"/salir\"><input type=\"hidden\" name=\"csrf\" value=\"{}\"><button type=\"submit\">Salir</button></form></nav>", s.csrf)
+    });
+    Html(
+        include_str!("../../templates/base.html")
+            .replace("{{nav}}", &nav)
+            .replace("{{contenido}}", &contenido),
+    )
+}
+
+async fn inicio(sesion: Sesion) -> Html<String> {
+    pagina(
+        format!("<h1>Hola, {}</h1>", sesion.usuario.nombre),
+        Some(&sesion),
+    )
+}
+
+async fn configuracion_inicial(State(estado): State<Estado>) -> Result<Response, AppError> {
+    if usuarios::hay_usuarios(&estado.pool).await? {
+        return Ok(Redirect::to("/entrar").into_response());
+    }
+    Ok(pagina(
+        include_str!("../../templates/configuracion_inicial.html").replace("{{mensaje}}", ""),
+        None,
+    )
+    .into_response())
+}
+
+#[derive(Deserialize)]
+struct Alta {
+    nombre: String,
+    contrasena: String,
+    repetir: String,
+}
+
+async fn crear_admin(
+    State(estado): State<Estado>,
+    Form(datos): Form<Alta>,
+) -> Result<Response, AppError> {
+    if usuarios::hay_usuarios(&estado.pool).await? {
+        return Err(AppError(
+            StatusCode::FORBIDDEN,
+            "La configuración inicial ya terminó",
+        ));
+    }
+    if datos.contrasena != datos.repetir {
+        return Ok(pagina(
+            include_str!("../../templates/configuracion_inicial.html").replace(
+                "{{mensaje}}",
+                "<p class=\"error\">Las contraseñas no coinciden</p>",
+            ),
+            None,
+        )
+        .into_response());
+    }
+    let id = usuarios::crear_admin_inicial(&estado.pool, &datos.nombre, &datos.contrasena)
+        .await
+        .map_err(|_| AppError(StatusCode::BAD_REQUEST, "Datos de usuario inválidos"))?
+        .ok_or(AppError(
+            StatusCode::FORBIDDEN,
+            "La configuración inicial ya terminó",
+        ))?;
+    let (token, _) = sesiones::crear(&estado.pool, id).await?;
+    Ok(respuesta_con_cookie(
+        Redirect::to("/").into_response(),
+        &token,
+        estado.config.cookie_segura,
+    ))
+}
+
+async fn pagina_entrar(State(estado): State<Estado>) -> Result<Response, AppError> {
+    if !usuarios::hay_usuarios(&estado.pool).await? {
+        return Ok(Redirect::to("/configuracion-inicial").into_response());
+    }
+    Ok(pagina(
+        include_str!("../../templates/entrar.html").replace("{{mensaje}}", ""),
+        None,
+    )
+    .into_response())
+}
+
+#[derive(Deserialize)]
+struct Credenciales {
+    nombre: String,
+    contrasena: String,
+}
+
+async fn entrar(
+    State(estado): State<Estado>,
+    Form(datos): Form<Credenciales>,
+) -> Result<Response, AppError> {
+    if estado.intentos.bloqueado(&datos.nombre) {
+        return Err(AppError(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Demasiados intentos. Espera 15 minutos.",
+        ));
+    }
+    let usuario = usuarios::verificar(&estado.pool, &datos.nombre, &datos.contrasena).await?;
+    let Some(usuario) = usuario else {
+        estado.intentos.fallo(&datos.nombre);
+        return Ok(pagina(
+            include_str!("../../templates/entrar.html").replace(
+                "{{mensaje}}",
+                "<p class=\"error\">Usuario o contraseña incorrectos</p>",
+            ),
+            None,
+        )
+        .into_response());
+    };
+    estado.intentos.limpiar(&datos.nombre);
+    let (token, _) = sesiones::crear(&estado.pool, usuario.id).await?;
+    Ok(respuesta_con_cookie(
+        Redirect::to("/").into_response(),
+        &token,
+        estado.config.cookie_segura,
+    ))
+}
+
+#[derive(Deserialize)]
+struct Salida {
+    #[serde(default)]
+    csrf: String,
+}
+
+async fn salir(
+    State(estado): State<Estado>,
+    sesion: Sesion,
+    cabeceras: axum::http::HeaderMap,
+    Form(datos): Form<Salida>,
+) -> Result<Response, AppError> {
+    let recibido = cabeceras
+        .get("X-CSRF-Token")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or(&datos.csrf);
+    comprobar_csrf(&sesion, recibido)?;
+    if let Some(cookie) = cabeceras.get(header::COOKIE).and_then(|v| v.to_str().ok())
+        && let Some(token) = cookie
+            .split(';')
+            .filter_map(|p| p.trim().split_once('='))
+            .find(|(n, _)| *n == "aniteca_sesion")
+            .map(|(_, v)| v)
+    {
+        sesiones::borrar(&estado.pool, token).await?;
+    }
+    let mut respuesta = Redirect::to("/entrar").into_response();
+    respuesta.headers_mut().insert(
+        header::SET_COOKIE,
+        HeaderValue::from_static("aniteca_sesion=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0"),
+    );
+    Ok(respuesta)
+}
+
+fn respuesta_con_cookie(mut respuesta: Response, token: &str, segura: bool) -> Response {
+    let sufijo = if segura { "; Secure" } else { "" };
+    let valor =
+        format!("aniteca_sesion={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=7776000{sufijo}");
+    respuesta.headers_mut().insert(
+        header::SET_COOKIE,
+        HeaderValue::from_str(&valor).expect("cookie ASCII"),
+    );
+    respuesta
 }

@@ -15,6 +15,8 @@ use tower::ServiceExt;
 async fn salud_responde_ok() {
     let estado = Estado {
         config: Arc::new(Config::desde(|_| None).unwrap()),
+        pool: aniteca::db::en_memoria().await,
+        intentos: Arc::new(aniteca::web::Intentos::default()),
     };
     let respuesta = router(estado)
         .oneshot(

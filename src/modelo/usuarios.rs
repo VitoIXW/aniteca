@@ -31,19 +31,21 @@ fn validar_contrasena(contrasena: &str) -> Result<(), ErrorUsuario> {
     Ok(())
 }
 
-fn hash(contrasena: &str) -> String {
+fn hash_sincrono(contrasena: &str) -> String {
     Argon2::default()
         .hash_password(contrasena.as_bytes())
         .expect("Argon2id puede generar hash")
         .to_string()
 }
 
-pub async fn crear(
-    pool: &SqlitePool,
-    nombre: &str,
-    contrasena: &str,
-    es_admin: bool,
-) -> Result<i64, ErrorUsuario> {
+async fn hash(contrasena: &str) -> String {
+    let contrasena = contrasena.to_owned();
+    tokio::task::spawn_blocking(move || hash_sincrono(&contrasena))
+        .await
+        .expect("tarea Argon2 disponible")
+}
+
+fn validar_nombre(nombre: &str) -> Result<(), ErrorUsuario> {
     if nombre.is_empty()
         || nombre.chars().count() > 32
         || !nombre
@@ -52,12 +54,22 @@ pub async fn crear(
     {
         return Err(ErrorUsuario::NombreInvalido);
     }
+    Ok(())
+}
+
+pub async fn crear(
+    pool: &SqlitePool,
+    nombre: &str,
+    contrasena: &str,
+    es_admin: bool,
+) -> Result<i64, ErrorUsuario> {
+    validar_nombre(nombre)?;
     validar_contrasena(contrasena)?;
     let resultado = sqlx::query(
         "INSERT INTO usuarios(nombre, hash, es_admin, creado) VALUES (?, ?, ?, unixepoch())",
     )
     .bind(nombre)
-    .bind(hash(contrasena))
+    .bind(hash(contrasena).await)
     .bind(es_admin)
     .execute(pool)
     .await;
@@ -74,6 +86,23 @@ pub async fn crear(
     }
 }
 
+pub async fn crear_admin_inicial(
+    pool: &SqlitePool,
+    nombre: &str,
+    contrasena: &str,
+) -> Result<Option<i64>, ErrorUsuario> {
+    validar_nombre(nombre)?;
+    validar_contrasena(contrasena)?;
+    let resultado = sqlx::query(
+        "INSERT INTO usuarios(nombre, hash, es_admin, creado) SELECT ?, ?, 1, unixepoch() WHERE NOT EXISTS (SELECT 1 FROM usuarios)",
+    )
+    .bind(nombre)
+    .bind(hash(contrasena).await)
+    .execute(pool)
+    .await?;
+    Ok((resultado.rows_affected() == 1).then_some(resultado.last_insert_rowid()))
+}
+
 pub async fn verificar(
     pool: &SqlitePool,
     nombre: &str,
@@ -86,17 +115,22 @@ pub async fn verificar(
     .fetch_optional(pool)
     .await?;
     let Some(fila) = fila else {
-        let _ = hash(contrasena);
+        let _ = hash(contrasena).await;
         return Ok(None);
     };
     let hash_guardado: String = fila.get("hash");
-    let valido = PasswordHash::new(&hash_guardado)
-        .map(|hash| {
-            Argon2::default()
-                .verify_password(contrasena.as_bytes(), &hash)
-                .is_ok()
-        })
-        .unwrap_or(false);
+    let contrasena = contrasena.to_owned();
+    let valido = tokio::task::spawn_blocking(move || {
+        PasswordHash::new(&hash_guardado)
+            .map(|hash| {
+                Argon2::default()
+                    .verify_password(contrasena.as_bytes(), &hash)
+                    .is_ok()
+            })
+            .unwrap_or(false)
+    })
+    .await
+    .expect("tarea Argon2 disponible");
     if !valido {
         return Ok(None);
     }
@@ -114,7 +148,7 @@ pub async fn cambiar_contrasena(
 ) -> Result<(), ErrorUsuario> {
     validar_contrasena(nueva)?;
     sqlx::query("UPDATE usuarios SET hash = ? WHERE id = ?")
-        .bind(hash(nueva))
+        .bind(hash(nueva).await)
         .bind(id)
         .execute(pool)
         .await?;

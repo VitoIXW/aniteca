@@ -7,7 +7,8 @@ use sqlx::{
 };
 
 pub async fn abrir(ruta: &Path) -> Result<SqlitePool> {
-    let opciones = SqliteConnectOptions::from_str(&format!("sqlite://{}", ruta.display()))?
+    let opciones = SqliteConnectOptions::new()
+        .filename(ruta)
         .create_if_missing(true)
         .foreign_keys(true)
         .journal_mode(SqliteJournalMode::Wal);

@@ -129,3 +129,38 @@ async fn lista_cambia_contrasena_y_detecta_base_vacia() {
             .is_some()
     );
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn argon2_no_bloquea_runtime_al_crear_ni_verificar() {
+    use std::time::{Duration, Instant};
+    let pool = db::en_memoria().await;
+    let inicio = Instant::now();
+    let mut crear = Box::pin(usuarios::crear(&pool, "admin", "clave-segura", true));
+    tokio::select! {
+        biased;
+        _ = &mut crear => {}
+        _ = tokio::task::yield_now() => {}
+    }
+    assert!(
+        inicio.elapsed() < Duration::from_millis(150),
+        "el hash bloqueó el runtime"
+    );
+    crear.await.unwrap();
+
+    let inicio = Instant::now();
+    let verificar = tokio::spawn({
+        let pool = pool.clone();
+        async move {
+            usuarios::verificar(&pool, "admin", "clave-segura")
+                .await
+                .unwrap()
+        }
+    });
+    tokio::task::yield_now().await;
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    assert!(
+        inicio.elapsed() < Duration::from_millis(150),
+        "la verificación bloqueó el runtime"
+    );
+    assert!(verificar.await.unwrap().is_some());
+}
