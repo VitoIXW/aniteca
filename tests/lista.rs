@@ -1,7 +1,7 @@
 #[allow(dead_code)]
 mod comun;
 
-use aniteca::modelo::{animes, nuevos, progreso, seguimiento, sesiones, usuarios};
+use aniteca::modelo::{animes, etiquetas, nuevos, progreso, seguimiento, sesiones, usuarios};
 use axum::http::StatusCode;
 
 async fn usuario(pool: &sqlx::SqlitePool, nombre: &str) -> (i64, String) {
@@ -256,4 +256,185 @@ async fn en_emision_todo_visto_no_quita_esperando() {
             .unwrap()
             .esperando
     );
+}
+
+async fn enviar(
+    app: &axum::Router,
+    ruta: &str,
+    cookie: &str,
+    cuerpo: String,
+) -> axum::response::Response {
+    use tower::ServiceExt;
+    app.clone()
+        .oneshot(
+            axum::http::Request::post(ruta)
+                .header(axum::http::header::COOKIE, cookie)
+                .header(
+                    axum::http::header::CONTENT_TYPE,
+                    "application/x-www-form-urlencoded",
+                )
+                .body(axum::body::Body::from(cuerpo))
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+}
+
+async fn con_etiquetas(pool: &sqlx::SqlitePool, id: i64) -> (i64, i64) {
+    let fav = etiquetas::listar(pool, id).await.unwrap()[0].id;
+    let ff = etiquetas::crear(pool, id, "Fire Force").await.unwrap();
+    for titulo in ["A", "B"] {
+        etiquetas::poner(pool, id, fav, titulo, true).await.unwrap();
+    }
+    for titulo in ["Enen 3", "Enen 1", "Enen 2"] {
+        etiquetas::poner(pool, id, ff, titulo, true).await.unwrap();
+    }
+    (fav, ff)
+}
+
+#[tokio::test]
+async fn filtro_etiquetas_muestra_carpetas() {
+    let (app, pool) = comun::app().await;
+    let (id, cookie) = usuario(&pool, "ana").await;
+    let (fav, ff) = con_etiquetas(&pool, id).await;
+    let (estado, html) = comun::html(&app, "/lista?f=etiquetas", Some(&cookie)).await;
+    assert_eq!(estado, StatusCode::OK);
+    assert!(html.contains("aria-current=\"page\">Etiquetas<"));
+    assert_eq!(html.matches("class=\"carpeta\"").count(), 2);
+    let favoritos = html.find(&format!("/lista/etiqueta?id={fav}\"")).unwrap();
+    let fire = html.find(&format!("/lista/etiqueta?id={ff}\"")).unwrap();
+    assert!(favoritos < fire);
+    assert!(html.contains("2 animes"));
+    assert!(html.contains("3 animes"));
+    etiquetas::poner(&pool, id, fav, "A", false).await.unwrap();
+    let (_, html) = comun::html(&app, "/lista?f=etiquetas", Some(&cookie)).await;
+    assert!(html.contains("1 anime<"));
+    // «Etiquetas» es el último filtro y no se mezcla con «Todo».
+    let (_, todo) = comun::html(&app, "/lista", Some(&cookie)).await;
+    assert!(!todo.contains("class=\"carpeta\""));
+    let chips = todo.split("aria-label=\"Filtros\"").nth(1).unwrap();
+    let chips = chips.split("</nav>").next().unwrap();
+    assert!(chips.trim_end().ends_with(">Etiquetas</a>"));
+}
+
+#[tokio::test]
+async fn filtro_etiquetas_solo_favoritos_vacia() {
+    let (app, pool) = comun::app().await;
+    let (_, cookie) = usuario(&pool, "ana").await;
+    let (_, html) = comun::html(&app, "/lista?f=etiquetas", Some(&cookie)).await;
+    assert_eq!(html.matches("class=\"carpeta\"").count(), 1);
+    assert!(html.contains("Favoritos"));
+    assert!(html.contains("0 animes"));
+}
+
+#[tokio::test]
+async fn pagina_etiqueta_ordena_y_escapa() {
+    let (app, pool) = comun::app().await;
+    let (id, cookie) = usuario(&pool, "ana").await;
+    let ff = etiquetas::crear(&pool, id, "Mezcla <i>").await.unwrap();
+    for titulo in ["Zeta", "Alfa & \"Beta\"", "<b>"] {
+        etiquetas::poner(&pool, id, ff, titulo, true).await.unwrap();
+    }
+    let (estado, html) =
+        comun::html(&app, &format!("/lista/etiqueta?id={ff}"), Some(&cookie)).await;
+    assert_eq!(estado, StatusCode::OK);
+    assert!(!html.contains("<b>"));
+    assert!(!html.contains("<i>"));
+    let b = html.find("/anime?t=%3Cb%3E").unwrap();
+    let alfa = html.find("/anime?t=Alfa%20%26%20%22Beta%22").unwrap();
+    let zeta = html.find("/anime?t=Zeta").unwrap();
+    assert!(b < alfa && alfa < zeta);
+    let (_, vacia) = comun::html(
+        &app,
+        &format!(
+            "/lista/etiqueta?id={}",
+            etiquetas::listar(&pool, id).await.unwrap()[0].id
+        ),
+        Some(&cookie),
+    )
+    .await;
+    assert!(vacia.contains("Esta etiqueta está vacía. Añade animes desde su ficha."));
+}
+
+#[tokio::test]
+async fn renombrar_y_borrar() {
+    let (app, pool) = comun::app().await;
+    let (id, cookie) = usuario(&pool, "ana").await;
+    let (fav, ff) = con_etiquetas(&pool, id).await;
+    let (_, html) = comun::html(&app, &format!("/lista/etiqueta?id={fav}"), Some(&cookie)).await;
+    assert!(!html.contains("/etiquetas/renombrar"));
+    assert!(!html.contains("/etiquetas/borrar"));
+    let (_, html) = comun::html(&app, &format!("/lista/etiqueta?id={ff}"), Some(&cookie)).await;
+    let token = comun::csrf_de(&html);
+    let borrar = html.split("action=\"/etiquetas/borrar\"").nth(1).unwrap();
+    assert!(borrar.split('>').next().unwrap().contains("data-confirmar"));
+    let respuesta = enviar(
+        &app,
+        "/etiquetas/renombrar",
+        &cookie,
+        format!("id={ff}&nombre=FF&csrf={token}"),
+    )
+    .await;
+    assert_eq!(respuesta.status(), StatusCode::SEE_OTHER);
+    let (_, html) = comun::html(&app, &format!("/lista/etiqueta?id={ff}"), Some(&cookie)).await;
+    assert!(html.contains("<h1>FF</h1>"));
+    let respuesta = enviar(
+        &app,
+        "/etiquetas/renombrar",
+        &cookie,
+        format!("id={ff}&nombre=favoritos&csrf={token}"),
+    )
+    .await;
+    let destino = respuesta.headers()["location"].to_str().unwrap().to_owned();
+    assert!(destino.contains("aviso=repetida"), "{destino}");
+    let (_, html) = comun::html(&app, &destino, Some(&cookie)).await;
+    assert!(html.contains("Ya tienes una etiqueta con ese nombre"));
+    let respuesta = enviar(
+        &app,
+        "/etiquetas/borrar",
+        &cookie,
+        format!("id={ff}&csrf={token}"),
+    )
+    .await;
+    assert_eq!(respuesta.status(), StatusCode::SEE_OTHER);
+    assert_eq!(respuesta.headers()["location"], "/lista?f=etiquetas");
+    let (estado, _) = comun::html(&app, &format!("/lista/etiqueta?id={ff}"), Some(&cookie)).await;
+    assert_eq!(estado, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn etiqueta_ajena_404() {
+    let (app, pool) = comun::app().await;
+    let (_, cookie) = usuario(&pool, "ana").await;
+    let (otro, _) = usuario(&pool, "luis").await;
+    let ajena = etiquetas::crear(&pool, otro, "Suya").await.unwrap();
+    let (estado, html) =
+        comun::html(&app, &format!("/lista/etiqueta?id={ajena}"), Some(&cookie)).await;
+    assert_eq!(estado, StatusCode::NOT_FOUND);
+    let (_, cuenta) = comun::html(&app, "/cuenta", Some(&cookie)).await;
+    let token = comun::csrf_de(&cuenta);
+    for (ruta, cuerpo) in [
+        (
+            "/etiquetas/renombrar",
+            format!("id={ajena}&nombre=Mía&csrf={token}"),
+        ),
+        ("/etiquetas/borrar", format!("id={ajena}&csrf={token}")),
+    ] {
+        assert_eq!(
+            enviar(&app, ruta, &cookie, cuerpo).await.status(),
+            StatusCode::NOT_FOUND,
+            "{ruta}"
+        );
+    }
+    assert_eq!(
+        etiquetas::obtener(&pool, otro, ajena)
+            .await
+            .unwrap()
+            .unwrap()
+            .nombre,
+        "Suya"
+    );
+    let _ = html;
+    let (estado, _) = comun::html(&app, "/lista/etiqueta?id=abc", Some(&cookie)).await;
+    assert_eq!(estado, StatusCode::BAD_REQUEST);
 }

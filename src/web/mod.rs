@@ -49,6 +49,7 @@ pub fn router(estado: Estado) -> Router {
         .route("/salud", get(|| async { "ok" }))
         .route("/", get(inicio::pagina_inicio))
         .route("/lista", get(lista::pagina_lista))
+        .route("/lista/etiqueta", get(lista::pagina_etiqueta))
         .route(
             "/configuracion-inicial",
             get(configuracion_inicial).post(crear_admin),
@@ -76,6 +77,8 @@ pub fn router(estado: Estado) -> Router {
         .route("/anime/descartar-nuevos", post(anime::descartar_nuevos))
         .route("/etiquetas/poner", post(etiquetas::poner))
         .route("/etiquetas/crear", post(etiquetas::crear))
+        .route("/etiquetas/renombrar", post(etiquetas::renombrar))
+        .route("/etiquetas/borrar", post(etiquetas::borrar))
         .route(
             "/static/app.css",
             get(|| async {

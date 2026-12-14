@@ -118,3 +118,31 @@ pub async fn crear(
         },
     }
 }
+
+pub async fn renombrar(
+    State(estado): State<Estado>,
+    sesion: Sesion,
+    Form(datos): Form<Accion>,
+) -> Result<Response, AppError> {
+    comprobar_csrf(&sesion, &datos.csrf)?;
+    let id = id_etiqueta(datos.id.as_deref())?;
+    let volver = format!("/lista/etiqueta?id={id}");
+    match etiquetas::renombrar(&estado.pool, sesion.usuario.id, id, &datos.nombre).await {
+        Ok(()) => Ok(Redirect::to(&volver).into_response()),
+        Err(error) => match clave_aviso(&error) {
+            Some(clave) => Ok(Redirect::to(&format!("{volver}&aviso={clave}")).into_response()),
+            None => Err(error.into()),
+        },
+    }
+}
+
+pub async fn borrar(
+    State(estado): State<Estado>,
+    sesion: Sesion,
+    Form(datos): Form<Accion>,
+) -> Result<Response, AppError> {
+    comprobar_csrf(&sesion, &datos.csrf)?;
+    let id = id_etiqueta(datos.id.as_deref())?;
+    etiquetas::borrar(&estado.pool, sesion.usuario.id, id).await?;
+    Ok(Redirect::to("/lista?f=etiquetas").into_response())
+}

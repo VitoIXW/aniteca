@@ -484,3 +484,24 @@ details.sinopsis[open] .sinopsis-menos { display: inline-block; }
 .nueva-etiqueta > div { display: flex; gap: 6px; }
 .nueva-etiqueta input { flex: 1; min-width: 0; }
 .panel-etiquetas .nueva-etiqueta button { width: auto; background: var(--superficie-2); justify-content: center; font-weight: 600; }
+
+/* Etiquetas como carpetas: mosaico 2×2 de portadas. */
+.carpeta { display: grid; gap: 4px; text-decoration: none; color: inherit; }
+.carpeta-mosaico {
+  aspect-ratio: 2 / 3; border-radius: var(--radio-cartel); overflow: hidden;
+  display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 2px;
+  background: var(--superficie); box-shadow: inset 0 0 0 1px var(--borde);
+}
+.carpeta-mosaico img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.carpeta-mosaico.una img { grid-column: 1 / -1; grid-row: 1 / -1; }
+.carpeta-mosaico .recuadro-titulo { grid-column: 1 / -1; grid-row: 1 / -1; display: flex; align-items: center; justify-content: center; color: var(--texto-2); }
+.carpeta-mosaico .recuadro-titulo .icono { width: 40px; height: 40px; }
+.carpeta:hover .carpeta-mosaico, .carpeta:focus-visible .carpeta-mosaico { box-shadow: inset 0 0 0 2px var(--acento); }
+.cabecera-etiqueta { position: relative; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.cabecera-etiqueta h1 { margin-right: auto; overflow-wrap: anywhere; }
+.cabecera-etiqueta .menu-panel { left: auto; right: 0; }
+.panel-etiquetas button.peligro { color: #fca5a5; }
+/* Con 2 portadas, dos columnas enteras; con 3, la primera ocupa toda la altura. */
+.carpeta-mosaico:has(> img:nth-child(2):last-of-type) > img { grid-row: 1 / -1; }
+.carpeta-mosaico:has(> img:nth-child(3):last-of-type) > img:first-child { grid-row: 1 / -1; }
+.panel-etiquetas > .nueva-etiqueta:first-child { border-top: 0; margin-top: 0; }

@@ -4,7 +4,13 @@
 <nav class="chips" aria-label="Filtros">
   {% for chip in chips %}<a class="chip" href="{{ chip.url }}"{% if chip.activo %} aria-current="page"{% endif %}>{{ chip.texto }}</a>{% endfor %}
 </nav>
-{% if carteles.is_empty() %}
+{% if !carpetas.is_empty() %}
+<ul class="rejilla rejilla-carpetas">
+  {% for carpeta in carpetas %}
+  <li>{% include "carpeta.html" %}</li>
+  {% endfor %}
+</ul>
+{% else if carteles.is_empty() %}
 <div class="vacio">
   <p>{{ vacio }}</p>
   <a class="boton boton-principal" href="/buscar"><svg class="icono" aria-hidden="true"><use href="#i-buscar"/></svg>Buscar anime</a>

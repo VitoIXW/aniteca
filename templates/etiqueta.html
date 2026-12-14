@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block contenido %}
+<a class="volver-ficha" href="/lista?f=etiquetas"><svg class="icono" aria-hidden="true"><use href="#i-anterior"/></svg>Etiquetas</a>
+{% if let Some(aviso) = aviso %}<p class="aviso" role="status">{{ aviso }}</p>{% endif %}
+<div class="cabecera-etiqueta">
+  <h1>{{ etiqueta.nombre }}</h1>
+  {% if !etiqueta.fija %}
+  <details class="menu-acciones editar-etiqueta"{% if aviso.is_some() %} open{% endif %}>
+    <summary class="boton-icono"><svg class="icono" aria-hidden="true"><use href="#i-mas"/></svg>Editar</summary>
+    <div class="menu-panel panel-etiquetas">
+      <form method="post" action="/etiquetas/renombrar" class="nueva-etiqueta"><input type="hidden" name="id" value="{{ etiqueta.id }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><label for="nombre-etiqueta">Nombre</label><div><input id="nombre-etiqueta" name="nombre" value="{{ etiqueta.nombre }}" maxlength="40" required autocomplete="off"><button type="submit">Guardar</button></div></form>
+      <form method="post" action="/etiquetas/borrar" data-confirmar="¿Borrar la etiqueta «{{ etiqueta.nombre }}»? Los animes y su progreso no se tocan."><input type="hidden" name="id" value="{{ etiqueta.id }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><button type="submit" class="peligro">Borrar etiqueta</button></form>
+    </div>
+  </details>
+  {% endif %}
+</div>
+{% if carteles.is_empty() %}
+<div class="vacio"><p>Esta etiqueta está vacía. Añade animes desde su ficha.</p></div>
+{% else %}
+<ul class="rejilla">
+  {% for anime in carteles %}
+  <li>{% include "cartel.html" %}</li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

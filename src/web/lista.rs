@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use askama::Template;
 use axum::{
     extract::{Query, State},
+    http::StatusCode,
     response::{IntoResponse, Response},
 };
 use serde::Deserialize;
@@ -14,7 +15,10 @@ use super::{
     inicio::{Cartel, codificar, portada_segura, texto_nuevos},
     pagina,
 };
-use crate::modelo::listas::{self, FilaAnime};
+use crate::modelo::{
+    etiquetas::{self, Etiqueta},
+    listas::{self, FilaAnime},
+};
 
 #[derive(Deserialize)]
 pub struct Parametros {
@@ -30,15 +34,17 @@ enum Filtro {
     Luego,
     Nuevos,
     Vistos,
+    Etiquetas,
 }
 
-const FILTROS: [(Filtro, &str, &str); 6] = [
+const FILTROS: [(Filtro, &str, &str); 7] = [
     (Filtro::Todo, "todo", "Todo"),
     (Filtro::Viendo, "viendo", "Viendo"),
     (Filtro::Esperando, "esperando", "Esperando"),
     (Filtro::Luego, "luego", "Para ver luego"),
     (Filtro::Nuevos, "nuevos", "Con nuevos"),
     (Filtro::Vistos, "vistos", "Vistos"),
+    (Filtro::Etiquetas, "etiquetas", "Etiquetas"),
 ];
 
 impl Filtro {
@@ -57,6 +63,7 @@ impl Filtro {
             Filtro::Luego => "No tienes nada guardado para ver luego.",
             Filtro::Nuevos => "No hay episodios nuevos por ahora.",
             Filtro::Vistos => "Aún no has terminado ningún anime.",
+            Filtro::Etiquetas => "Aún no tienes etiquetas.",
         }
     }
 }
@@ -73,7 +80,68 @@ struct PaginaLista<'a> {
     ctx: Contexto<'a>,
     chips: Vec<Chip>,
     carteles: Vec<Cartel>,
+    carpetas: Vec<Carpeta>,
     vacio: &'static str,
+}
+
+/// Una etiqueta mostrada como carpeta: mosaico de portadas, nombre y total.
+pub(super) struct Carpeta {
+    url: String,
+    nombre: String,
+    portadas: Vec<String>,
+    total: String,
+}
+
+fn carpeta(etiqueta: Etiqueta) -> Carpeta {
+    Carpeta {
+        url: format!("/lista/etiqueta?id={}", etiqueta.id),
+        total: if etiqueta.total == 1 {
+            "1 anime".to_owned()
+        } else {
+            format!("{} animes", etiqueta.total)
+        },
+        nombre: etiqueta.nombre,
+        portadas: etiqueta.portadas,
+    }
+}
+
+#[derive(Template)]
+#[template(path = "etiqueta.html")]
+struct PaginaEtiqueta<'a> {
+    ctx: Contexto<'a>,
+    etiqueta: Etiqueta,
+    carteles: Vec<Cartel>,
+    aviso: Option<&'static str>,
+}
+
+#[derive(Deserialize)]
+pub struct ParametrosEtiqueta {
+    id: Option<String>,
+    aviso: Option<String>,
+}
+
+pub async fn pagina_etiqueta(
+    State(estado): State<Estado>,
+    sesion: Sesion,
+    Query(parametros): Query<ParametrosEtiqueta>,
+) -> Result<Response, AppError> {
+    let id = super::etiquetas::id_etiqueta(parametros.id.as_deref())?;
+    let uid = sesion.usuario.id;
+    let etiqueta = etiquetas::obtener(&estado.pool, uid, id)
+        .await?
+        .ok_or(AppError(StatusCode::NOT_FOUND, "Etiqueta no encontrada"))?;
+    let carteles = etiquetas::animes(&estado.pool, uid, id)
+        .await?
+        .iter()
+        .map(|fila| cartel(fila, None))
+        .collect();
+    Ok(pagina(PaginaEtiqueta {
+        ctx: Contexto::sesion(&sesion).en("lista"),
+        etiqueta,
+        carteles,
+        aviso: super::etiquetas::texto_aviso(parametros.aviso.as_deref()),
+    })
+    .into_response())
 }
 
 fn cartel(fila: &FilaAnime, subtitulo: Option<&'static str>) -> Cartel {
@@ -95,7 +163,15 @@ pub async fn pagina_lista(
     let uid = sesion.usuario.id;
     let filtro = Filtro::desde(&parametros.f);
     let mut carteles = Vec::new();
+    let mut carpetas = Vec::new();
     match filtro {
+        Filtro::Etiquetas => {
+            carpetas = etiquetas::listar(&estado.pool, uid)
+                .await?
+                .into_iter()
+                .map(carpeta)
+                .collect();
+        }
         Filtro::Nuevos => {
             let viendo = listas::viendo(&estado.pool, uid).await?;
             let esperando = listas::esperando(&estado.pool, uid).await?;
@@ -150,6 +226,7 @@ pub async fn pagina_lista(
         ctx: Contexto::sesion(&sesion).en("lista"),
         chips,
         carteles,
+        carpetas,
         vacio: filtro.vacio(),
     })
     .into_response())
