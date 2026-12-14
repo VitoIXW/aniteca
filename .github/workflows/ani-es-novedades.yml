@@ -30,11 +30,8 @@ jobs:
           if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
             git fetch --quiet --unshallow origin
           fi
-          git remote add original https://github.com/Zhuchii/ani-es.git
-          git fetch --quiet original main
-          # Se compara con el punto donde el submodulo se separa del original.
-          base=$(git merge-base HEAD original/main)
-          nuevos=$(git log --oneline "$base..original/main")
+          git fetch --quiet origin main
+          nuevos=$(git log --oneline "HEAD..origin/main")
           if [ -z "$nuevos" ]; then
             echo "Sin cambios nuevos en el original."
             echo "hay=false" >> "$GITHUB_OUTPUT"
@@ -43,9 +40,9 @@ jobs:
           echo "hay=true" >> "$GITHUB_OUTPUT"
           # shellcheck disable=SC2016 # las comillas invertidas son Markdown, no órdenes
           {
-            echo "El repositorio original (https://github.com/Zhuchii/ani-es, rama \`main\`) tiene commits que el fork fijado en \`vendor/ani-es\` no incluye."
+            echo "El repositorio original (https://github.com/Zhuchii/ani-es, rama \`main\`) tiene commits que el submódulo \`vendor/ani-es\` no incluye."
             echo
-            echo "Commits nuevos desde \`$base\`:"
+            echo "Commits nuevos:"
             echo
             echo '```'
             echo "$nuevos"
@@ -53,10 +50,9 @@ jobs:
             echo
             echo "Para actualizar:"
             echo
-            echo '1. Incorpora los cambios en el fork (rama `json-mode-pr`) con `git merge` o `git rebase` sobre `Zhuchii/ani-es` `main`.'
-            echo '2. Aquí: `git submodule update --remote vendor/ani-es`.'
-            echo '3. Ejecuta `cargo test` y prueba la imagen con `docker build`.'
-            echo '4. Haz commit del nuevo puntero del submodulo.'
+            echo '1. `git submodule update --remote vendor/ani-es`.'
+            echo '2. Ejecuta `cargo test` y prueba la imagen con `docker build`.'
+            echo '3. Haz commit del nuevo puntero del submodulo.'
           } > "$RUNNER_TEMP/cuerpo.md"
 
       - name: Abrir issue o comentar en el existente

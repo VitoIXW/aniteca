@@ -1,4 +1,4 @@
 [submodule "vendor/ani-es"]
 	path = vendor/ani-es
-	url = https://github.com/VitoIXW/ani-es.git
-	branch = json-mode-pr
+	url = https://github.com/Zhuchii/ani-es.git
+	branch = main
