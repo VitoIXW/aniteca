@@ -56,6 +56,30 @@ fn repetida(error: sqlx::Error) -> ErrorEtiqueta {
     }
 }
 
+/// `COLLATE NOCASE` solo ignora mayúsculas en ASCII («Épico» ≠ «épico»), así
+/// que se comprueba también aquí; el índice único queda como red de seguridad.
+async fn comprobar_repetida(
+    pool: &SqlitePool,
+    usuario_id: i64,
+    nombre: &str,
+    excepto: Option<i64>,
+) -> Result<(), ErrorEtiqueta> {
+    let nombre = nombre.to_lowercase();
+    let existentes = sqlx::query("SELECT id, nombre FROM etiquetas WHERE usuario_id = ?")
+        .bind(usuario_id)
+        .fetch_all(pool)
+        .await?;
+    let repetida = existentes.iter().any(|fila| {
+        Some(fila.get::<i64, _>("id")) != excepto
+            && fila.get::<String, _>("nombre").to_lowercase() == nombre
+    });
+    if repetida {
+        Err(ErrorEtiqueta::Repetida)
+    } else {
+        Ok(())
+    }
+}
+
 async fn portadas(pool: &SqlitePool, id: i64) -> Result<Vec<String>, sqlx::Error> {
     sqlx::query_scalar(
         "SELECT a.portada FROM anime_etiquetas x JOIN animes a ON a.titulo = x.titulo \
@@ -153,6 +177,7 @@ async fn propia(pool: &SqlitePool, usuario_id: i64, id: i64) -> Result<bool, Err
 
 pub async fn crear(pool: &SqlitePool, usuario_id: i64, nombre: &str) -> Result<i64, ErrorEtiqueta> {
     let nombre = validar_nombre(nombre)?;
+    comprobar_repetida(pool, usuario_id, &nombre, None).await?;
     sqlx::query(
         "INSERT INTO etiquetas(usuario_id, nombre, fija, creada) VALUES (?, ?, 0, unixepoch())",
     )
@@ -174,6 +199,7 @@ pub async fn renombrar(
         return Err(ErrorEtiqueta::Fija);
     }
     let nombre = validar_nombre(nombre)?;
+    comprobar_repetida(pool, usuario_id, &nombre, Some(id)).await?;
     sqlx::query("UPDATE etiquetas SET nombre = ? WHERE id = ? AND usuario_id = ?")
         .bind(&nombre)
         .bind(id)

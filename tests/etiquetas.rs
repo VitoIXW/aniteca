@@ -243,3 +243,22 @@ async fn borrar_usuario_borra_sus_etiquetas() {
         assert_eq!(filas, 0, "{consulta}");
     }
 }
+
+#[tokio::test]
+async fn mayusculas_con_tilde_tambien_se_repiten() {
+    let pool = db::en_memoria().await;
+    let ana = usuario(&pool, "ana").await;
+    etiquetas::crear(&pool, ana, "Épico").await.unwrap();
+    assert!(matches!(
+        etiquetas::crear(&pool, ana, "épico").await,
+        Err(ErrorEtiqueta::Repetida)
+    ));
+    let otra = etiquetas::crear(&pool, ana, "Ánime").await.unwrap();
+    assert!(matches!(
+        etiquetas::renombrar(&pool, ana, otra, "ÉPICO").await,
+        Err(ErrorEtiqueta::Repetida)
+    ));
+    etiquetas::renombrar(&pool, ana, otra, "ánime")
+        .await
+        .unwrap();
+}
