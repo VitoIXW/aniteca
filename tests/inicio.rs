@@ -1,7 +1,7 @@
 #[allow(dead_code)]
 mod comun;
 
-use aniteca::modelo::{animes, nuevos, progreso, seguimiento, sesiones, usuarios};
+use aniteca::modelo::{animes, etiquetas, nuevos, progreso, seguimiento, sesiones, usuarios};
 use axum::{
     body::Body,
     http::{Request, StatusCode, header},
@@ -94,13 +94,19 @@ async fn inicio_filas_en_orden() {
         .await
         .unwrap();
     progreso::marcar(&pool, id, "Visto", 1, true).await.unwrap();
+    let favoritos = etiquetas::listar(&pool, id).await.unwrap()[0].id;
+    etiquetas::poner(&pool, id, favoritos, "Favorito", true)
+        .await
+        .unwrap();
 
     let (_, html) = comun::html(&app, "/", Some(&cookie)).await;
+    assert!(html.contains("/anime?t=Favorito"));
     let titulos = [
         "Continuar viendo",
         "Episodios nuevos",
         "Esperando",
         "Viendo",
+        "Favoritos",
         "Para ver luego",
         "Historial",
     ];
@@ -127,6 +133,7 @@ async fn inicio_oculta_filas_vacias() {
         "Episodios nuevos",
         "Esperando",
         "Viendo",
+        "Favoritos",
         "Historial",
     ] {
         assert!(!html.contains(&format!("<h2>{titulo}</h2>")));

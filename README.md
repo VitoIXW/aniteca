@@ -10,11 +10,15 @@ en modo `--json` para obtener episodios y enlaces de vídeo.
 
 - **Inicio** con el anime que tienes a medias en grande («▶ Continuar») y
   filas de portadas: Continuar viendo, Episodios nuevos, Esperando, Viendo,
-  Para ver luego e Historial.
+  Favoritos, Para ver luego e Historial.
 - **Buscar** con resultados en rejilla de portadas.
 - **Mi lista** con filtros (Viendo, Esperando, Para ver luego, Con nuevos y
   Vistos: los animes terminados). Al terminar un anime sale solo de Viendo;
   si lo vuelves a marcar para verlo otra vez, se queda.
+- **Etiquetas** propias para organizar animes (un anime puede estar en
+  varias), con «Favoritos» de serie. Se ponen desde la ficha y en Mi lista
+  se ven como carpetas con un mosaico de portadas; cada una se puede
+  renombrar o borrar sin tocar los animes ni su progreso.
 - **Ficha** de cada anime con géneros, estudio, temporada, sinopsis,
   temporadas y relacionados y «Te puede gustar»; episodios por páginas de 100
   con progreso, visto, «marcar hasta aquí» y «Visto entero». Si vuelves a
@@ -23,7 +27,7 @@ en modo `--json` para obtener episodios y enlaces de vídeo.
   2×), siguiente episodio automático con cuenta atrás y una fila deslizable
   de episodios con los vistos marcados. El progreso se guarda solo y el episodio se marca visto al 90 %.
 - **Episodios nuevos**: comprobación diaria de las series que sigues.
-- **Varias cuentas** en casa, cada una con su progreso, sus listas y su color
+- **Varias cuentas** en casa, cada una con su progreso, sus listas, sus etiquetas y su color
   de acento (carmesí, violeta, ámbar, azul, verde o rosa).
 - Pensada para el móvil (barra de pestañas abajo) y funciona también en el
   ordenador.

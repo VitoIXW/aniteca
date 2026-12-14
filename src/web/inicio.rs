@@ -8,7 +8,7 @@ use axum::{
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 
 use super::{Contexto, Estado, auth::Sesion, error::AppError, pagina};
-use crate::modelo::{animes, listas, nuevos};
+use crate::modelo::{animes, etiquetas, listas, nuevos};
 
 struct Heroe {
     titulo: String,
@@ -132,6 +132,7 @@ pub async fn pagina_inicio(
     let nuevos = listas::con_nuevos(&estado.pool, uid).await?;
     let esperando = listas::esperando(&estado.pool, uid).await?;
     let viendo = listas::viendo(&estado.pool, uid).await?;
+    let favoritos = etiquetas::favoritos(&estado.pool, uid).await?;
     let luego = listas::para_ver_luego(&estado.pool, uid).await?;
     let historial = listas::historial(&estado.pool, uid, 20).await?;
     let primeros_nuevos: HashMap<String, u32> = nuevos::de_usuario(&estado.pool, uid)
@@ -186,6 +187,7 @@ pub async fn pagina_inicio(
         ("Episodios nuevos", nuevos.as_slice(), "nuevos"),
         ("Esperando", esperando.as_slice(), "esperando"),
         ("Viendo", viendo.as_slice(), "viendo"),
+        ("Favoritos", favoritos.as_slice(), "favoritos"),
         ("Para ver luego", luego.as_slice(), "luego"),
         ("Historial", historial.as_slice(), "historial"),
     ] {
