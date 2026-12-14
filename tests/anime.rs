@@ -784,8 +784,14 @@ async fn menu_acciones_sin_js() {
         assert!(fila.contains("Marcar visto"));
         assert!(!fila.contains("onclick"));
     }
-    let menu = html.split("menu-acciones").nth(1).unwrap();
-    assert!(menu.contains("Marcar todo visto"));
+    let menu = html
+        .split("menu-acciones")
+        .nth(1)
+        .unwrap()
+        .split("</details>")
+        .next()
+        .unwrap();
+    assert!(!menu.contains("Marcar todo visto"));
     assert!(menu.contains("Desmarcar todo"));
     assert!(!html.contains("Descartar nuevos"));
 }
@@ -870,8 +876,82 @@ async fn ficha_marca_anime_visto_entero() {
         .await
         .unwrap();
     let (_, antes) = get(&app, "/anime?t=Naruto", &cookie).await;
-    assert!(!antes.contains("Visto entero"));
+    assert!(formulario(&antes, "/anime/todo").contains("aria-pressed=\"false\""));
     progreso::marcar_todo(&pool, id, "Naruto", 2).await.unwrap();
     let (_, despues) = get(&app, "/anime?t=Naruto", &cookie).await;
-    assert!(despues.contains("Visto entero"));
+    assert!(formulario(&despues, "/anime/desmarcar-todo").contains("aria-pressed=\"true\""));
+}
+
+async fn concluido(pool: &SqlitePool, titulo: &str) {
+    sqlx::query("UPDATE animes SET estado = 'Concluido' WHERE titulo = ?")
+        .bind(titulo)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn visto_entero_es_un_boton_que_alterna() {
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("Naruto", 2, "tv"));
+    let (app, pool, cookie, _) = app(fuente, false).await;
+    let (_, html) = get(&app, "/anime?t=Naruto", &cookie).await;
+    concluido(&pool, "Naruto").await;
+    let acciones = html.split("ficha-acciones").nth(1).unwrap();
+    let boton = formulario(acciones, "/anime/todo");
+    assert!(boton.contains("aria-pressed=\"false\""));
+    assert!(boton.contains("Visto entero"));
+    let token = csrf(&html);
+    let response = post(
+        &app,
+        "/anime/todo",
+        &cookie,
+        &format!("t=Naruto&csrf={token}"),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    let (_, html) = get(&app, "/anime?t=Naruto", &cookie).await;
+    let acciones = html.split("ficha-acciones").nth(1).unwrap();
+    let boton = formulario(acciones, "/anime/desmarcar-todo");
+    assert!(boton.contains("aria-pressed=\"true\""));
+    assert!(boton.contains("data-confirmar"));
+    assert!(!html.contains("action=\"/anime/todo\""));
+}
+
+#[tokio::test]
+async fn episodio_visto_lleva_marca() {
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("Naruto", 2, "tv"));
+    let (app, pool, cookie, id) = app(fuente, false).await;
+    let _ = get(&app, "/anime?t=Naruto", &cookie).await;
+    progreso::marcar(&pool, id, "Naruto", 1, true)
+        .await
+        .unwrap();
+    let (_, html) = get(&app, "/anime?t=Naruto", &cookie).await;
+    let fila = html
+        .split("id=\"ep-1\">")
+        .next()
+        .unwrap()
+        .rsplit("<li ")
+        .next()
+        .unwrap()
+        .to_owned()
+        + html
+            .split("id=\"ep-1\">")
+            .nth(1)
+            .unwrap()
+            .split("</li>")
+            .next()
+            .unwrap();
+    assert!(fila.contains("class=\"episodio visto"));
+    let estado = fila.split("episodio-estado").nth(1).unwrap();
+    assert!(estado.split("</span>").next().unwrap().contains("#i-visto"));
+}
+
+#[tokio::test]
+async fn anime_js_no_salta_al_episodio() {
+    let fuente = Arc::new(FuenteFalsa::new());
+    let (app, _, cookie, _) = app(fuente, false).await;
+    let (estado, js) = get(&app, "/static/anime.js", &cookie).await;
+    assert_eq!(estado, StatusCode::OK);
+    assert!(!js.contains("continuarEp"));
+    assert!(js.contains("dataset.confirmar"));
 }

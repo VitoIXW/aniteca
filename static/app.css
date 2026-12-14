@@ -317,7 +317,14 @@ a.chip:hover { background: var(--superficie-3); }
   display: flex; align-items: center; justify-content: center;
   background: var(--superficie); font-size: 1.5rem; text-decoration: none;
 }
-.episodio.visto > .rotulo-ep { background: color-mix(in srgb, var(--acento) 22%, var(--superficie)); }
+.episodio.visto > .rotulo-ep {
+  background: color-mix(in srgb, var(--acento) 14%, var(--superficie));
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--acento) 70%, transparent);
+  color: var(--texto-2);
+}
+.episodio.visto .episodio-info > a { color: var(--texto-2); font-weight: 500; }
+.episodio.visto .episodio-estado { color: color-mix(in srgb, var(--acento) 45%, var(--texto)); }
+.episodio-estado .icono-mini { width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px; }
 .episodio.actual > .rotulo-ep { background: var(--acento); color: var(--sobre-acento); }
 .episodio-info { flex: 1; min-width: 0; }
 .episodio-info a { text-decoration: none; font-weight: 600; }

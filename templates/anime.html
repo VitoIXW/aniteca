@@ -8,7 +8,6 @@
   <div class="heroe-texto">
     <h1>{{ titulo }}</h1>
     <div class="heroe-meta">
-      {% if visto_entero %}<span class="etiqueta acento"><svg class="icono icono-mini" aria-hidden="true"><use href="#i-visto"/></svg>Visto entero</span>{% endif %}
       {% if let Some(estado) = estado %}<span class="etiqueta acento">{{ estado }}</span>{% endif %}
       {% for genero in generos %}<span class="etiqueta">{{ genero }}</span>{% endfor %}
       {% if let Some(estudio) = estudio %}<span class="etiqueta">{{ estudio }}</span>{% endif %}
@@ -24,10 +23,10 @@
   <form method="post" action="/anime/viendo"><input type="hidden" name="t" value="{{ titulo }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><input type="hidden" name="valor" value="{% if viendo %}0{% else %}1{% endif %}"><button type="submit" class="boton-icono" aria-pressed="{{ viendo }}"><svg class="icono" aria-hidden="true"><use href="#i-viendo"/></svg>Viendo</button></form>
   <form method="post" action="/anime/esperando"><input type="hidden" name="t" value="{{ titulo }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><input type="hidden" name="valor" value="{% if esperando %}0{% else %}1{% endif %}"><button type="submit" class="boton-icono" aria-pressed="{{ esperando }}"><svg class="icono" aria-hidden="true"><use href="#i-esperando"/></svg>Esperando</button></form>
   <form method="post" action="/anime/luego"><input type="hidden" name="t" value="{{ titulo }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><input type="hidden" name="valor" value="{% if luego %}0{% else %}1{% endif %}"><button type="submit" class="boton-icono" aria-pressed="{{ luego }}"><svg class="icono" aria-hidden="true"><use href="#i-luego"/></svg>Para ver luego</button></form>
+  {% if total_episodios > 0 %}{% if visto_entero %}<form method="post" action="/anime/desmarcar-todo" data-confirmar="¿Quitar «Visto entero»? Se borrará el progreso de todos los episodios de este anime."><input type="hidden" name="t" value="{{ titulo }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><button type="submit" class="boton-icono" aria-pressed="true"><svg class="icono" aria-hidden="true"><use href="#i-visto"/></svg>Visto entero</button></form>{% else %}<form method="post" action="/anime/todo"><input type="hidden" name="t" value="{{ titulo }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><button type="submit" class="boton-icono" aria-pressed="false"><svg class="icono" aria-hidden="true"><use href="#i-visto"/></svg>Visto entero</button></form>{% endif %}{% endif %}
   <details class="menu-acciones">
     <summary class="boton-icono" aria-label="Más acciones"><svg class="icono" aria-hidden="true"><use href="#i-mas"/></svg>Más</summary>
     <div class="menu-panel">
-      <form method="post" action="/anime/todo"><input type="hidden" name="t" value="{{ titulo }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><button type="submit">Marcar todo visto</button></form>
       <form method="post" action="/anime/desmarcar-todo"><input type="hidden" name="t" value="{{ titulo }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><button type="submit">Desmarcar todo</button></form>
       {% if hay_nuevos %}<form method="post" action="/anime/descartar-nuevos"><input type="hidden" name="t" value="{{ titulo }}"><input type="hidden" name="csrf" value="{{ ctx.csrf }}"><button type="submit">Descartar nuevos</button></form>{% endif %}
     </div>
@@ -50,7 +49,7 @@
       <a class="rotulo-ep" href="{{ ep.ver_url }}" aria-label="Ver episodio {{ ep.numero }}">{{ ep.numero }}</a>
       <div class="episodio-info">
         <a href="{{ ep.ver_url }}">Episodio {{ ep.numero }}</a>
-        {% if let Some(estado) = ep.estado %}<span class="episodio-estado">{{ estado }}</span>{% endif %}
+        {% if let Some(estado) = ep.estado %}<span class="episodio-estado">{% if ep.visto %}<svg class="icono icono-mini" aria-hidden="true"><use href="#i-visto"/></svg>{% endif %}{{ estado }}</span>{% endif %}
         {% if let Some(porcentaje) = ep.progreso %}<div class="progreso-linea"><span style="width: {{ porcentaje }}%"></span></div>{% endif %}
       </div>
       <details class="menu-acciones">

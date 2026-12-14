@@ -39,6 +39,11 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       return;
     }
+    // Acciones que borran datos piden confirmación; sin JS se envían igual.
+    if (form.dataset.confirmar && !confirm(form.dataset.confirmar)) {
+      event.preventDefault();
+      return;
+    }
     if (form.checkValidity()) cargando.hidden = false;
   });
   // Los menús «⋯» se cierran al pulsar fuera; sin JS siguen funcionando.
@@ -49,6 +54,4 @@ document.addEventListener('DOMContentLoaded', () => {
     const link = event.target.closest('a[href]');
     if (link && link.origin === location.origin && link.pathname !== location.pathname) cargando.hidden = false;
   });
-  const ep = document.querySelector('[data-continuar-ep]')?.dataset.continuarEp;
-  if (ep && !location.hash) document.getElementById(`ep-${ep}`)?.scrollIntoView({block: 'center'});
 });
