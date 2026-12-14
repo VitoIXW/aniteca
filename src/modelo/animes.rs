@@ -141,6 +141,19 @@ pub async fn guardar_metadatos(
     datos: Metadatos,
 ) -> Result<(), sqlx::Error> {
     asegurar(pool, titulo).await?;
+    // El anime puede pasar a terminado solo porque deja de emitirse: quien lo
+    // seguía y ya lo tenía todo visto deja de tenerlo en Viendo/Esperando.
+    let mut sin_terminar = Vec::new();
+    let seguidores: Vec<i64> =
+        sqlx::query_scalar("SELECT usuario_id FROM seguimientos WHERE titulo = ?")
+            .bind(titulo)
+            .fetch_all(pool)
+            .await?;
+    for usuario_id in seguidores {
+        if !super::listas::terminado(pool, usuario_id, titulo).await? {
+            sin_terminar.push(usuario_id);
+        }
+    }
     sqlx::query("UPDATE animes SET estado = ?, portada = ?, sinopsis = ?, generos = ?, estudio = ?, temporada = ?, relacionados = ?, recomendados = ?, metadatos = unixepoch() WHERE titulo = ?")
         .bind(datos.estado).bind(datos.portada).bind(datos.sinopsis)
         .bind(serde_json::to_string(&datos.generos).expect("géneros serializables"))
@@ -148,6 +161,9 @@ pub async fn guardar_metadatos(
         .bind(serde_json::to_string(&datos.relacionados).expect("relaciones serializables"))
         .bind(serde_json::to_string(&datos.recomendados).expect("recomendaciones serializables"))
         .bind(titulo).execute(pool).await?;
+    for usuario_id in sin_terminar {
+        super::progreso::quitar_seguimiento_si_termina(pool, usuario_id, titulo, false).await?;
+    }
     Ok(())
 }
 

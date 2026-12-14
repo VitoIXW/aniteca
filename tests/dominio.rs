@@ -626,3 +626,65 @@ async fn marcar_visto_pone_el_segundo_a_cero() {
     assert_eq!(estados[&5].segundo, 0.0);
     assert_eq!(estados[&6].segundo, 0.0);
 }
+
+#[tokio::test]
+async fn al_concluir_por_metadatos_se_quita_el_seguimiento() {
+    let pool = db::en_memoria().await;
+    let (ana, luis) = usuarios(&pool).await;
+    let estado = |texto: &str| Metadatos {
+        estado: Some(texto.into()),
+        ..Metadatos::default()
+    };
+    animes::actualizar_total(&pool, "Serie", 3, Some("tv"))
+        .await
+        .unwrap();
+    animes::guardar_metadatos(&pool, "Serie", estado("En emisión"))
+        .await
+        .unwrap();
+    // Ana lo ve entero mientras se emite; Luis va por la mitad.
+    seguimiento::marcar_esperando(&pool, ana, "Serie", true)
+        .await
+        .unwrap();
+    progreso::marcar_todo(&pool, ana, "Serie", 3).await.unwrap();
+    seguimiento::marcar_viendo(&pool, luis, "Serie", true)
+        .await
+        .unwrap();
+    progreso::marcar_hasta(&pool, luis, "Serie", 1)
+        .await
+        .unwrap();
+    assert!(
+        seguimiento::marca(&pool, ana, "Serie")
+            .await
+            .unwrap()
+            .esperando
+    );
+    animes::guardar_metadatos(&pool, "Serie", estado("Concluido"))
+        .await
+        .unwrap();
+    assert!(
+        !seguimiento::marca(&pool, ana, "Serie")
+            .await
+            .unwrap()
+            .viendo
+    );
+    assert!(
+        seguimiento::marca(&pool, luis, "Serie")
+            .await
+            .unwrap()
+            .viendo
+    );
+    // Si después lo marca a propósito para volver a verlo, refrescar los
+    // metadatos no se lo quita.
+    seguimiento::marcar_viendo(&pool, ana, "Serie", true)
+        .await
+        .unwrap();
+    animes::guardar_metadatos(&pool, "Serie", estado("Concluido"))
+        .await
+        .unwrap();
+    assert!(
+        seguimiento::marca(&pool, ana, "Serie")
+            .await
+            .unwrap()
+            .viendo
+    );
+}

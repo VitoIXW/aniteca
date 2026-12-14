@@ -27,7 +27,7 @@ pub struct Continuar {
 /// Si el anime acaba de pasar a terminado (ver `listas::terminado`), deja de
 /// estar en Viendo/Esperando. Solo en la transición: si ya estaba terminado y
 /// se marcó Viendo a propósito para volver a verlo, se respeta.
-async fn quitar_seguimiento_si_termina(
+pub(crate) async fn quitar_seguimiento_si_termina(
     pool: &SqlitePool,
     usuario_id: i64,
     titulo: &str,
