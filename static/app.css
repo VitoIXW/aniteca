@@ -177,6 +177,8 @@ button:disabled, .boton[aria-disabled="true"] { opacity: .5; cursor: not-allowed
 /* Activo: el icono va relleno en acento; el texto pequeño se queda en --texto (el acento solo no llega a 4.5:1). */
 .boton-icono[aria-pressed="true"] { color: var(--texto); }
 .boton-icono[aria-pressed="true"] .icono { color: var(--acento); fill: currentColor; }
+/* El ✓ es solo trazo: rellenarlo lo deforma. */
+.boton-icono[aria-pressed="true"] .icono-trazo { fill: none; }
 
 form { margin: 0; }
 label { display: grid; gap: 6px; font-weight: 600; font-size: .875rem; color: var(--texto-2); }
