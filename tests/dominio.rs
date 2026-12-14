@@ -540,3 +540,31 @@ async fn metadatos_json_invalido_es_vacio() {
             .is_empty()
     );
 }
+
+#[tokio::test]
+async fn hasta_aqui_desmarca_los_posteriores() {
+    let pool = db::en_memoria().await;
+    let (ana, _) = usuarios(&pool).await;
+    progreso::marcar_todo(&pool, ana, "Serie", 24).await.unwrap();
+    progreso::guardar(&pool, ana, "Serie", 20, 30.0, 100.0)
+        .await
+        .unwrap();
+    progreso::marcar_hasta(&pool, ana, "Serie", 16)
+        .await
+        .unwrap();
+    let estados = progreso::estados(&pool, ana, "Serie").await.unwrap();
+    for ep in 1..=16 {
+        assert!(estados[&ep].visto, "ep {ep}");
+    }
+    for ep in 17..=24 {
+        assert!(!estados[&ep].visto, "ep {ep}");
+    }
+    assert_eq!(estados[&20].segundo, 30.0);
+    assert_eq!(
+        progreso::continuar(&pool, ana, "Serie", 24).await.unwrap(),
+        Some(progreso::Continuar {
+            episodio: 17,
+            segundo: 0.0
+        })
+    );
+}

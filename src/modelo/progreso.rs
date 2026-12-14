@@ -100,7 +100,18 @@ pub async fn marcar_hasta(
     titulo: &str,
     episodio: u32,
 ) -> Result<(), sqlx::Error> {
-    marcar_rango(pool, usuario_id, titulo, episodio).await
+    marcar_rango(pool, usuario_id, titulo, episodio).await?;
+    // «Hasta aquí» deja este como el último visto: los posteriores dejan de
+    // estarlo, pero conservan el segundo y su fecha para no alterar «Continuar».
+    sqlx::query(
+        "UPDATE progreso SET visto = 0 WHERE usuario_id = ? AND titulo = ? AND episodio > ?",
+    )
+    .bind(usuario_id)
+    .bind(titulo)
+    .bind(i64::from(episodio))
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 pub async fn marcar_todo(
