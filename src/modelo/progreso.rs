@@ -1,6 +1,8 @@
 use sqlx::{Row, SqlitePool};
 use std::collections::HashMap;
 
+use super::listas::terminado;
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EstadoEp {
     pub segundo: f64,
@@ -14,6 +16,25 @@ pub struct Continuar {
     pub segundo: f64,
 }
 
+/// Si el anime acaba de pasar a terminado (ver `listas::terminado`), deja de
+/// estar en Viendo/Esperando. Solo en la transición: si ya estaba terminado y
+/// se marcó Viendo a propósito para volver a verlo, se respeta.
+async fn quitar_seguimiento_si_termina(
+    pool: &SqlitePool,
+    usuario_id: i64,
+    titulo: &str,
+    antes: bool,
+) -> Result<(), sqlx::Error> {
+    if !antes && terminado(pool, usuario_id, titulo).await? {
+        sqlx::query("DELETE FROM seguimientos WHERE usuario_id = ? AND titulo = ?")
+            .bind(usuario_id)
+            .bind(titulo)
+            .execute(pool)
+            .await?;
+    }
+    Ok(())
+}
+
 pub async fn guardar(
     pool: &SqlitePool,
     usuario_id: i64,
@@ -23,6 +44,7 @@ pub async fn guardar(
     duracion: f64,
 ) -> Result<(), sqlx::Error> {
     let visto = duracion > 0.0 && segundo / duracion >= 0.9;
+    let antes = terminado(pool, usuario_id, titulo).await?;
     let mut tx = pool.begin().await?;
     sqlx::query("DELETE FROM para_ver_luego WHERE usuario_id = ? AND titulo = ? AND NOT EXISTS (SELECT 1 FROM progreso WHERE usuario_id = ? AND titulo = ?)")
         .bind(usuario_id).bind(titulo).bind(usuario_id).bind(titulo).execute(&mut *tx).await?;
@@ -32,7 +54,7 @@ pub async fn guardar(
     if visto {
         quitar_nuevo(pool, usuario_id, titulo, episodio).await?;
     }
-    Ok(())
+    quitar_seguimiento_si_termina(pool, usuario_id, titulo, antes).await
 }
 
 async fn quitar_luego(pool: &SqlitePool, usuario_id: i64, titulo: &str) -> Result<(), sqlx::Error> {
@@ -68,13 +90,14 @@ pub async fn marcar(
     episodio: u32,
     visto: bool,
 ) -> Result<(), sqlx::Error> {
+    let antes = terminado(pool, usuario_id, titulo).await?;
     sqlx::query("INSERT INTO progreso(usuario_id, titulo, episodio, segundo, duracion, visto, actualizado) VALUES (?, ?, ?, 0, 0, ?, max(unixepoch(), coalesce((SELECT max(actualizado) + 1 FROM progreso WHERE usuario_id = ?), 0))) ON CONFLICT(usuario_id, titulo, episodio) DO UPDATE SET visto = excluded.visto, actualizado = excluded.actualizado")
         .bind(usuario_id).bind(titulo).bind(i64::from(episodio)).bind(visto).bind(usuario_id).execute(pool).await?;
     if visto {
         quitar_nuevo(pool, usuario_id, titulo, episodio).await?;
         quitar_luego(pool, usuario_id, titulo).await?;
     }
-    Ok(())
+    quitar_seguimiento_si_termina(pool, usuario_id, titulo, antes).await
 }
 
 async fn marcar_rango(
@@ -100,6 +123,7 @@ pub async fn marcar_hasta(
     titulo: &str,
     episodio: u32,
 ) -> Result<(), sqlx::Error> {
+    let antes = terminado(pool, usuario_id, titulo).await?;
     marcar_rango(pool, usuario_id, titulo, episodio).await?;
     // «Hasta aquí» deja este como el último visto: los posteriores dejan de
     // estarlo, pero conservan el segundo y su fecha para no alterar «Continuar».
@@ -111,7 +135,7 @@ pub async fn marcar_hasta(
     .bind(i64::from(episodio))
     .execute(pool)
     .await?;
-    Ok(())
+    quitar_seguimiento_si_termina(pool, usuario_id, titulo, antes).await
 }
 
 pub async fn marcar_todo(
@@ -120,7 +144,9 @@ pub async fn marcar_todo(
     titulo: &str,
     total: u32,
 ) -> Result<(), sqlx::Error> {
-    marcar_rango(pool, usuario_id, titulo, total).await
+    let antes = terminado(pool, usuario_id, titulo).await?;
+    marcar_rango(pool, usuario_id, titulo, total).await?;
+    quitar_seguimiento_si_termina(pool, usuario_id, titulo, antes).await
 }
 
 pub async fn desmarcar_todo(

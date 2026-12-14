@@ -191,3 +191,69 @@ async fn sin_terminar_o_en_emision_no_es_visto() {
     let (_, esperando) = comun::html(&app, "/lista?f=esperando", Some(&cookie)).await;
     assert!(tiene(&esperando, "En curso"));
 }
+
+#[tokio::test]
+async fn terminar_quita_viendo() {
+    let (app, pool) = comun::app().await;
+    let (id, cookie) = usuario(&pool, "ana").await;
+    serie(&pool, "Corta", 3, "Concluido").await;
+    seguimiento::marcar_viendo(&pool, id, "Corta", true)
+        .await
+        .unwrap();
+    progreso::marcar_hasta(&pool, id, "Corta", 2).await.unwrap();
+    assert!(seguimiento::marca(&pool, id, "Corta").await.unwrap().viendo);
+    progreso::guardar(&pool, id, "Corta", 3, 95.0, 100.0)
+        .await
+        .unwrap();
+    assert!(!seguimiento::marca(&pool, id, "Corta").await.unwrap().viendo);
+    let (_, vistos) = comun::html(&app, "/lista?f=vistos", Some(&cookie)).await;
+    assert!(tiene(&vistos, "Corta"));
+}
+
+#[tokio::test]
+async fn viendo_a_proposito_en_terminado_se_respeta() {
+    let (app, pool) = comun::app().await;
+    let (id, cookie) = usuario(&pool, "ana").await;
+    serie(&pool, "Corta", 3, "Concluido").await;
+    progreso::marcar_todo(&pool, id, "Corta", 3).await.unwrap();
+    seguimiento::marcar_viendo(&pool, id, "Corta", true)
+        .await
+        .unwrap();
+    let (_, viendo) = comun::html(&app, "/lista?f=viendo", Some(&cookie)).await;
+    assert!(tiene(&viendo, "Corta"));
+    progreso::guardar(&pool, id, "Corta", 1, 95.0, 100.0)
+        .await
+        .unwrap();
+    assert!(seguimiento::marca(&pool, id, "Corta").await.unwrap().viendo);
+}
+
+#[tokio::test]
+async fn hasta_el_ultimo_quita_viendo() {
+    let (_, pool) = comun::app().await;
+    let (id, _) = usuario(&pool, "ana").await;
+    serie(&pool, "Corta", 3, "Concluido").await;
+    seguimiento::marcar_viendo(&pool, id, "Corta", true)
+        .await
+        .unwrap();
+    progreso::marcar_hasta(&pool, id, "Corta", 3).await.unwrap();
+    assert!(!seguimiento::marca(&pool, id, "Corta").await.unwrap().viendo);
+}
+
+#[tokio::test]
+async fn en_emision_todo_visto_no_quita_esperando() {
+    let (_, pool) = comun::app().await;
+    let (id, _) = usuario(&pool, "ana").await;
+    serie(&pool, "En curso", 3, "En emisión").await;
+    seguimiento::marcar_esperando(&pool, id, "En curso", true)
+        .await
+        .unwrap();
+    progreso::marcar_todo(&pool, id, "En curso", 3)
+        .await
+        .unwrap();
+    assert!(
+        seguimiento::marca(&pool, id, "En curso")
+            .await
+            .unwrap()
+            .esperando
+    );
+}

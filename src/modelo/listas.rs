@@ -127,19 +127,16 @@ async fn seguidos(
     usuario_id: i64,
     esperando: bool,
 ) -> Result<Vec<FilaAnime>, sqlx::Error> {
-    // Los terminados salen en «Vistos», no aquí.
-    let consulta = concat!(
+    // Al terminar un anime se quita su seguimiento (ver `progreso`); si sigue
+    // aquí estando terminado es porque se marcó a propósito para volver a verlo.
+    let filas = sqlx::query(
         "SELECT s.titulo, a.portada, a.total, NULL AS episodio, 0.0 AS segundo, 0.0 AS duracion, \
          (SELECT count(*) FROM episodios_nuevos n WHERE n.usuario_id = s.usuario_id AND n.titulo = s.titulo) AS nuevos, \
          s.desde AS actualizado FROM seguimientos s LEFT JOIN animes a ON a.titulo = s.titulo \
-         WHERE s.usuario_id = ? AND s.esperando = ? AND NOT COALESCE(",
-        terminado!(),
-        ", 0) ORDER BY s.desde DESC, s.titulo COLLATE NOCASE"
-    );
-    let filas = sqlx::query(consulta)
+         WHERE s.usuario_id = ? AND s.esperando = ? ORDER BY s.desde DESC, s.titulo COLLATE NOCASE",
+    )
         .bind(usuario_id)
         .bind(esperando)
-        .bind(usuario_id)
         .fetch_all(pool)
         .await?;
     Ok(filas.into_iter().map(fila).collect())
