@@ -13,13 +13,15 @@ en modo `--json` para obtener episodios y enlaces de vídeo.
   Para ver luego e Historial.
 - **Buscar** con resultados en rejilla de portadas.
 - **Mi lista** con filtros (Viendo, Esperando, Para ver luego, Con nuevos y
-  Vistos: los animes terminados).
+  Vistos: los animes terminados). Al terminar un anime sale solo de Viendo;
+  si lo vuelves a marcar para verlo otra vez, se queda.
 - **Ficha** de cada anime con géneros, estudio, temporada, sinopsis,
   temporadas y relacionados y «Te puede gustar»; episodios por páginas de 100
-  con progreso, visto y «marcar hasta aquí».
+  con progreso, visto, «marcar hasta aquí» y «Visto entero». Si vuelves a
+  ver un anime terminado, «Continuar» sigue esa segunda vista.
 - **Reproductor** con indicador de carga, velocidad de reproducción (0,75× a
-  2×), siguiente episodio automático con cuenta atrás y lista de episodios
-  cercanos. El progreso se guarda solo y el episodio se marca visto al 90 %.
+  2×), siguiente episodio automático con cuenta atrás y una fila deslizable
+  de episodios con los vistos marcados. El progreso se guarda solo y el episodio se marca visto al 90 %.
 - **Episodios nuevos**: comprobación diaria de las series que sigues.
 - **Varias cuentas** en casa, cada una con su progreso, sus listas y su color
   de acento (carmesí, violeta, ámbar, azul, verde o rosa).
