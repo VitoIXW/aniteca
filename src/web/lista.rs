@@ -90,6 +90,7 @@ pub(super) struct Carpeta {
     nombre: String,
     portadas: Vec<String>,
     total: String,
+    fija: bool,
 }
 
 fn carpeta(etiqueta: Etiqueta) -> Carpeta {
@@ -100,6 +101,7 @@ fn carpeta(etiqueta: Etiqueta) -> Carpeta {
         } else {
             format!("{} animes", etiqueta.total)
         },
+        fija: etiqueta.fija,
         nombre: etiqueta.nombre,
         portadas: etiqueta.portadas,
     }

@@ -325,6 +325,7 @@ async fn filtro_etiquetas_solo_favoritos_vacia() {
     assert_eq!(html.matches("class=\"carpeta\"").count(), 1);
     assert!(html.contains("Favoritos"));
     assert!(html.contains("0 animes"));
+    assert!(html.contains("#i-favorito"));
 }
 
 #[tokio::test]

@@ -998,9 +998,23 @@ async fn ficha_muestra_etiquetas_y_las_alterna() {
     let (app, pool, cookie, id) = app(fuente, false).await;
     let (_, html) = get(&app, "/anime?t=Naruto", &cookie).await;
     assert!(html.contains("<details class=\"menu-acciones menu-etiquetas\">"));
-    let favoritos = etiqueta_en_ficha(&html, "Favoritos");
-    assert!(favoritos.contains("action=\"/etiquetas/poner\""));
-    assert!(favoritos.contains("aria-pressed=\"false\""));
+    // «Favoritos» es un botón propio con la estrella, fuera del panel.
+    let panel = html.split("menu-etiquetas").nth(1).unwrap();
+    let panel = panel.split("</details>").next().unwrap();
+    assert!(!panel.contains("Favorito"));
+    let acciones = html.split("ficha-acciones").nth(1).unwrap();
+    let antes_del_panel = acciones.split("menu-etiquetas").next().unwrap();
+    let boton = |html: &str| -> String {
+        let fin = html
+            .find(">Favorito</button>")
+            .expect("falta el botón Favorito");
+        let inicio = html[..fin].rfind("<form").unwrap();
+        html[inicio..fin].to_owned()
+    };
+    let favorito = boton(antes_del_panel);
+    assert!(favorito.contains("action=\"/etiquetas/poner\""));
+    assert!(favorito.contains("aria-pressed=\"false\""));
+    assert!(favorito.contains("#i-favorito"));
     let fav_id = etiquetas::listar(&pool, id).await.unwrap()[0].id;
     let token = csrf(&html);
     let response = post(
@@ -1013,13 +1027,16 @@ async fn ficha_muestra_etiquetas_y_las_alterna() {
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
     assert!(ubicacion(&response).starts_with("/anime?t=Naruto"));
     let (_, html) = get(&app, "/anime?t=Naruto", &cookie).await;
-    let favoritos = etiqueta_en_ficha(&html, "Favoritos");
-    assert!(favoritos.contains("aria-pressed=\"true\""));
-    assert!(favoritos.contains("name=\"valor\" value=\"0\""));
+    let favorito = boton(&html);
+    assert!(favorito.contains("aria-pressed=\"true\""));
+    assert!(favorito.contains("name=\"valor\" value=\"0\""));
     assert_eq!(
         etiquetas::favoritos(&pool, id).await.unwrap()[0].titulo,
         "Naruto"
     );
+    // Viendo usa ahora el ojo.
+    assert!(formulario(&html, "/anime/viendo").contains("#i-viendo"));
+    assert!(html.contains("<symbol id=\"i-favorito\""));
 }
 
 #[tokio::test]

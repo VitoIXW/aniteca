@@ -1,7 +1,7 @@
 <a class="carpeta" href="{{ carpeta.url }}">
   <div class="carpeta-mosaico{% if carpeta.portadas.len() == 1 %} una{% endif %}">
     {% for portada in carpeta.portadas %}<img src="{{ portada }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endfor %}
-    {% if carpeta.portadas.is_empty() %}<span class="recuadro-titulo"><svg class="icono" aria-hidden="true"><use href="#i-etiqueta"/></svg></span>{% endif %}
+    {% if carpeta.portadas.is_empty() %}<span class="recuadro-titulo"><svg class="icono" aria-hidden="true"><use href="{% if carpeta.fija %}#i-favorito{% else %}#i-etiqueta{% endif %}"/></svg></span>{% endif %}
   </div>
   <span class="cartel-titulo">{{ carpeta.nombre }}</span>
   <span class="cartel-sub">{{ carpeta.total }}</span>
