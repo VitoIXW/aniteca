@@ -363,17 +363,40 @@ async fn ver_ultimo_episodio_sin_siguiente() {
 
 #[tokio::test]
 async fn ver_lista_cercanos() {
-    let (app, pool, cookie, _, _) = app(Arc::new(FuenteFalsa::new())).await;
+    let (app, pool, cookie, _, id) = app(Arc::new(FuenteFalsa::new())).await;
     animes::actualizar_total(&pool, "Corto", 12, Some("tv"))
         .await
         .unwrap();
+    progreso::marcar(&pool, id, "Corto", 2, true).await.unwrap();
     let (_, _, html) = pedir(&app, "GET", "/ver?t=Corto&ep=1", Some(&cookie), "", None).await;
-    for ep in 1..=4 {
+    let html = plano(&html);
+    for ep in 1..=12 {
         assert!(
-            plano(&html).contains(&format!("href=\"/ver?t=Corto&ep={ep}\"")),
+            html.contains(&format!("href=\"/ver?t=Corto&ep={ep}\"")),
             "ep {ep}"
         );
     }
-    assert!(!html.contains("ep=5\""));
     assert!(html.contains("aria-current=\"page\""));
+    assert!(html.contains("class=\"chip visto\" href=\"/ver?t=Corto&ep=2\""));
+    assert!(html.contains("class=\"chip\" href=\"/ver?t=Corto&ep=3\""));
+    assert!(html.contains("href=\"/anime?t=Corto&p=1#ep-1\""));
+    assert!(html.contains("Todos los episodios"));
+
+    animes::actualizar_total(&pool, "Largo", 100, Some("tv"))
+        .await
+        .unwrap();
+    let (_, _, html) = pedir(&app, "GET", "/ver?t=Largo&ep=50", Some(&cookie), "", None).await;
+    let html = plano(&html);
+    for ep in [30, 50, 90] {
+        assert!(
+            html.contains(&format!("href=\"/ver?t=Largo&ep={ep}\"")),
+            "ep {ep}"
+        );
+    }
+    for ep in [29, 91] {
+        assert!(
+            !html.contains(&format!("href=\"/ver?t=Largo&ep={ep}\"")),
+            "ep {ep}"
+        );
+    }
 }

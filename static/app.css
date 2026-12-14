@@ -451,3 +451,15 @@ details.sinopsis[open] .sinopsis-menos { display: inline-block; }
 .ir-episodio > div { display: flex; gap: 8px; }
 .ir-episodio input { flex: 1; }
 .seccion > .chips { margin: 8px 0 12px; }
+
+/* Episodios bajo el vídeo: una fila que se desliza en horizontal. */
+.seccion > .chips-deslizar {
+  flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity; scrollbar-width: thin; padding-bottom: 8px;
+  margin-bottom: 8px;
+}
+.chips-deslizar .chip { flex: 0 0 auto; min-width: 48px; justify-content: center; scroll-snap-align: center; font-variant-numeric: tabular-nums; }
+.chip.visto { background: color-mix(in srgb, var(--acento) 14%, var(--superficie)); color: var(--texto-2); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acento) 55%, transparent); }
+.chip .icono-mini { width: 14px; height: 14px; margin-right: 4px; }
+.todos-episodios { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; font-weight: 600; color: var(--texto); text-underline-offset: 3px; }
+.todos-episodios .icono-mini { width: 16px; height: 16px; }

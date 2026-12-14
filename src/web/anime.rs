@@ -117,7 +117,7 @@ fn codificar(titulo: &str) -> String {
     utf8_percent_encode(titulo, NON_ALPHANUMERIC).to_string()
 }
 
-fn destino(titulo: &str, episodio: Option<u32>) -> String {
+pub(crate) fn destino(titulo: &str, episodio: Option<u32>) -> String {
     let mut ruta = format!("/anime?t={}", codificar(titulo));
     if let Some(ep) = episodio {
         ruta.push_str(&format!(

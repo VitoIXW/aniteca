@@ -43,9 +43,10 @@
 </div>
 <section class="seccion">
   <h2>Episodios</h2>
-  <div class="chips">
-    {% for c in cercanos %}<a class="chip" href="{{ c.url }}"{% if c.actual %} aria-current="page"{% endif %}>{{ c.numero }}</a>{% endfor %}
+  <div class="chips chips-deslizar" id="episodios-cercanos">
+    {% for c in cercanos %}<a class="chip{% if c.visto %} visto{% endif %}" href="{{ c.url }}"{% if c.actual %} aria-current="page"{% endif %}{% if c.visto %} aria-label="Episodio {{ c.numero }}, visto"{% endif %}>{% if c.visto %}<svg class="icono icono-mini" aria-hidden="true"><use href="#i-visto"/></svg>{% endif %}{{ c.numero }}</a>{% endfor %}
   </div>
+  <a class="todos-episodios" href="{{ todos_url }}">Todos los episodios<svg class="icono icono-mini" aria-hidden="true"><use href="#i-siguiente"/></svg></a>
 </section>
 <script src="/static/hls.min.js" defer></script>
 <script src="/static/player.js" defer></script>

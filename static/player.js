@@ -1,4 +1,14 @@
 // El navegador recibe la URL del vídeo y reproduce el archivo desde su origen.
+// Centra el episodio actual en la fila deslizable sin mover la página en
+// vertical (scrollIntoView también desplazaría la ventana).
+document.addEventListener('DOMContentLoaded', () => {
+  const fila = document.getElementById('episodios-cercanos');
+  const actual = fila?.querySelector('[aria-current="page"]');
+  if (fila && actual) {
+    fila.scrollLeft = actual.offsetLeft - fila.offsetLeft - (fila.clientWidth - actual.offsetWidth) / 2;
+  }
+});
+
 document.addEventListener('DOMContentLoaded', () => {
   const video = document.getElementById('reproductor');
   if (!video) return;

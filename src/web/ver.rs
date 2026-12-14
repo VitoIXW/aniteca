@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use askama::Template;
 use axum::{
     Json,
@@ -54,12 +56,14 @@ struct PaginaVer<'a> {
     siguiente_url: Option<String>,
     portada: Option<String>,
     cercanos: Vec<Cercano>,
+    todos_url: String,
 }
 
 struct Cercano {
     numero: u32,
     url: String,
     actual: bool,
+    visto: bool,
 }
 
 #[derive(Template)]
@@ -91,13 +95,15 @@ fn enlace(titulo: &str, episodio: u32) -> String {
     )
 }
 
-/// Episodios cercanos al actual (N-2..=N+3) dentro de 1..=total.
-fn cercanos(titulo: &str, episodio: u32, total: u32) -> Vec<Cercano> {
-    (episodio.saturating_sub(2).max(1)..=(episodio + 3).min(total))
+/// Episodios alrededor del actual (N-20..=N+40) dentro de 1..=total, para
+/// la fila deslizable bajo el vídeo; el resto, en la ficha.
+fn cercanos(titulo: &str, episodio: u32, total: u32, vistos: &HashSet<u32>) -> Vec<Cercano> {
+    (episodio.saturating_sub(20).max(1)..=episodio.saturating_add(40).min(total))
         .map(|numero| Cercano {
             numero,
             url: enlace(titulo, numero),
             actual: numero == episodio,
+            visto: vistos.contains(&numero),
         })
         .collect()
 }
@@ -157,6 +163,11 @@ pub async fn pagina_ver(
         Ok(estados) => estados,
         Err(fallo) => return error_pagina(&sesion, AppError::from(fallo)),
     };
+    let vistos: HashSet<u32> = estados
+        .iter()
+        .filter(|(_, estado)| estado.visto)
+        .map(|(numero, _)| *numero)
+        .collect();
     let inicio = estados
         .get(&episodio)
         .filter(|estado| !estado.visto)
@@ -179,7 +190,8 @@ pub async fn pagina_ver(
         anterior_url: (episodio > 1).then(|| enlace(&datos.t, episodio - 1)),
         siguiente_url: (episodio < total).then(|| enlace(&datos.t, episodio + 1)),
         portada,
-        cercanos: cercanos(&datos.t, episodio, total),
+        cercanos: cercanos(&datos.t, episodio, total, &vistos),
+        todos_url: anime::destino(&datos.t, Some(episodio)),
     })
     .into_response()
 }
