@@ -436,7 +436,14 @@ h1 + .chips { margin-bottom: 16px; }
 
 /* ---------- Ficha del anime ---------- */
 
-.ficha-acciones { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 8px; margin: 0 0 16px; }
+.ficha-acciones { position: relative; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 8px; margin: 0 0 16px; }
+/* El menú «Más» se abre hacia la derecha. En pantallas estrechas el botón
+   puede bajar a otra línea, así que el panel se ancla a la fila entera para
+   no salirse de la pantalla. */
+.ficha-acciones .menu-panel { left: 0; right: auto; max-width: 100%; }
+@media (max-width: 639px) {
+  .ficha-acciones > .menu-acciones { position: static; }
+}
 .menu-acciones > summary.boton-icono {
   width: auto; height: auto; min-width: 64px; min-height: 44px; padding: 8px 6px;
   flex-direction: column; gap: 4px; font-size: .75rem; font-weight: 600;
