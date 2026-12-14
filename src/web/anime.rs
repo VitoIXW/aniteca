@@ -93,6 +93,7 @@ struct PaginaAnime<'a> {
     luego: bool,
     visto_entero: bool,
     empezar: bool,
+    ver_de_nuevo_url: Option<String>,
     continuar_url: Option<String>,
     continuar_ep: Option<u32>,
     relacionados: Vec<Cartel>,
@@ -359,11 +360,13 @@ pub async fn ficha(
         .map(|numero| {
             let estado = estados.get(&numero);
             let visto = estado.is_some_and(|estado| estado.visto);
-            let a_medias = estado.filter(|estado| !estado.visto && estado.segundo > 0.0);
-            let etiqueta = if visto {
-                Some("Visto".to_owned())
-            } else if let Some(estado) = a_medias {
+            // Una segunda vista empezada cuenta como «a medias» aunque esté visto.
+            let a_medias = estado
+                .filter(|estado| estado.a_medias() || (!estado.visto && estado.segundo > 0.0));
+            let etiqueta = if let Some(estado) = a_medias {
                 Some(format!("Te quedaste en {}", reloj(estado.segundo)))
+            } else if visto {
+                Some("Visto".to_owned())
             } else if nuevos.contains(&numero) {
                 Some("Nuevo".to_owned())
             } else {
@@ -417,6 +420,8 @@ pub async fn ficha(
         viendo: marca.viendo,
         esperando: marca.esperando,
         luego: marca.luego,
+        ver_de_nuevo_url: (continuar_url.is_none() && visto_entero && anime.total > 0)
+            .then(|| enlace_ver(&titulo, 1)),
         visto_entero,
         empezar,
         continuar_url,

@@ -15,7 +15,7 @@
       {% if total_episodios > 0 %}<span>{{ total_episodios }} episodios</span>{% endif %}
     </div>
     <div class="heroe-acciones">
-      {% if let Some(continuar_url) = continuar_url %}<a class="boton boton-principal" href="{{ continuar_url }}" data-continuar-ep="{{ continuar_ep.unwrap() }}"><svg class="icono" aria-hidden="true"><use href="#i-reproducir"/></svg>{% if empezar %}Empezar{% else %}Continuar EP {{ continuar_ep.unwrap() }}{% endif %}</a>{% else %}<span class="boton" aria-disabled="true">Al día</span>{% endif %}
+      {% if let Some(continuar_url) = continuar_url %}<a class="boton boton-principal" href="{{ continuar_url }}" data-continuar-ep="{{ continuar_ep.unwrap() }}"><svg class="icono" aria-hidden="true"><use href="#i-reproducir"/></svg>{% if empezar %}Empezar{% else %}Continuar EP {{ continuar_ep.unwrap() }}{% endif %}</a>{% else if let Some(url) = ver_de_nuevo_url %}<a class="boton boton-principal" href="{{ url }}"><svg class="icono" aria-hidden="true"><use href="#i-reproducir"/></svg>Ver de nuevo</a>{% else %}<span class="boton" aria-disabled="true">Al día</span>{% endif %}
     </div>
   </div>
 </section>

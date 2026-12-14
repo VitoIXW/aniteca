@@ -335,9 +335,10 @@ async fn guardar_despues_de_marcar_hasta_conserva_visto_y_actualiza_posicion() {
         progreso::continuar(&pool, ana, "One Piece", 1155)
             .await
             .unwrap(),
+        // Segunda vista empezada: se retoma donde va, no salta al siguiente.
         Some(progreso::Continuar {
-            episodio: 4,
-            segundo: 0.0
+            episodio: 3,
+            segundo: 100.0
         })
     );
 }
@@ -545,7 +546,9 @@ async fn metadatos_json_invalido_es_vacio() {
 async fn hasta_aqui_desmarca_los_posteriores() {
     let pool = db::en_memoria().await;
     let (ana, _) = usuarios(&pool).await;
-    progreso::marcar_todo(&pool, ana, "Serie", 24).await.unwrap();
+    progreso::marcar_todo(&pool, ana, "Serie", 24)
+        .await
+        .unwrap();
     progreso::guardar(&pool, ana, "Serie", 20, 30.0, 100.0)
         .await
         .unwrap();
@@ -567,4 +570,59 @@ async fn hasta_aqui_desmarca_los_posteriores() {
             segundo: 0.0
         })
     );
+}
+
+#[tokio::test]
+async fn volver_a_ver_continua_la_segunda_vista() {
+    let pool = db::en_memoria().await;
+    let (ana, _) = usuarios(&pool).await;
+    progreso::marcar_todo(&pool, ana, "Serie", 3).await.unwrap();
+    assert_eq!(
+        progreso::continuar(&pool, ana, "Serie", 3).await.unwrap(),
+        None
+    );
+    progreso::guardar(&pool, ana, "Serie", 1, 300.0, 1400.0)
+        .await
+        .unwrap();
+    assert_eq!(
+        progreso::continuar(&pool, ana, "Serie", 3).await.unwrap(),
+        Some(progreso::Continuar {
+            episodio: 1,
+            segundo: 300.0
+        })
+    );
+    let fila = listas::continuar_viendo(&pool, ana, 10).await.unwrap();
+    assert_eq!(fila.len(), 1);
+    assert_eq!((fila[0].episodio, fila[0].segundo), (Some(1), 300.0));
+    progreso::guardar(&pool, ana, "Serie", 1, 1350.0, 1400.0)
+        .await
+        .unwrap();
+    assert_eq!(
+        progreso::continuar(&pool, ana, "Serie", 3).await.unwrap(),
+        Some(progreso::Continuar {
+            episodio: 2,
+            segundo: 0.0
+        })
+    );
+}
+
+#[tokio::test]
+async fn marcar_visto_pone_el_segundo_a_cero() {
+    let pool = db::en_memoria().await;
+    let (ana, _) = usuarios(&pool).await;
+    progreso::guardar(&pool, ana, "Serie", 5, 300.0, 1440.0)
+        .await
+        .unwrap();
+    progreso::guardar(&pool, ana, "Serie", 6, 300.0, 1440.0)
+        .await
+        .unwrap();
+    progreso::marcar(&pool, ana, "Serie", 5, true)
+        .await
+        .unwrap();
+    progreso::marcar_hasta(&pool, ana, "Serie", 6)
+        .await
+        .unwrap();
+    let estados = progreso::estados(&pool, ana, "Serie").await.unwrap();
+    assert_eq!(estados[&5].segundo, 0.0);
+    assert_eq!(estados[&6].segundo, 0.0);
 }

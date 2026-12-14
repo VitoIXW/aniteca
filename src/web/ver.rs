@@ -170,7 +170,7 @@ pub async fn pagina_ver(
         .collect();
     let inicio = estados
         .get(&episodio)
-        .filter(|estado| !estado.visto)
+        .filter(|estado| !estado.visto || estado.a_medias())
         .map_or(0.0, |estado| estado.segundo);
     let portada = animes::obtener(&estado.pool, &datos.t)
         .await

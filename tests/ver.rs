@@ -400,3 +400,16 @@ async fn ver_lista_cercanos() {
         );
     }
 }
+
+#[tokio::test]
+async fn ver_retoma_la_segunda_vista() {
+    let (app, pool, cookie, _, id) = app(Arc::new(FuenteFalsa::new())).await;
+    progreso::marcar_todo(&pool, id, "Naruto", 220)
+        .await
+        .unwrap();
+    progreso::guardar(&pool, id, "Naruto", 5, 300.0, 1440.0)
+        .await
+        .unwrap();
+    let (_, _, html) = pedir(&app, "GET", "/ver?t=Naruto&ep=5", Some(&cookie), "", None).await;
+    assert!(html.contains("data-inicio=\"300\""));
+}

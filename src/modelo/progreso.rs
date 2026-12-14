@@ -10,6 +10,14 @@ pub struct EstadoEp {
     pub visto: bool,
 }
 
+impl EstadoEp {
+    /// Empezado y sin llegar al 90 %, aunque ya estuviera visto de antes:
+    /// así se retoma una segunda vista.
+    pub fn a_medias(&self) -> bool {
+        self.segundo > 0.0 && !(self.duracion > 0.0 && self.segundo / self.duracion >= 0.9)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Continuar {
     pub episodio: u32,
@@ -91,7 +99,7 @@ pub async fn marcar(
     visto: bool,
 ) -> Result<(), sqlx::Error> {
     let antes = terminado(pool, usuario_id, titulo).await?;
-    sqlx::query("INSERT INTO progreso(usuario_id, titulo, episodio, segundo, duracion, visto, actualizado) VALUES (?, ?, ?, 0, 0, ?, max(unixepoch(), coalesce((SELECT max(actualizado) + 1 FROM progreso WHERE usuario_id = ?), 0))) ON CONFLICT(usuario_id, titulo, episodio) DO UPDATE SET visto = excluded.visto, actualizado = excluded.actualizado")
+    sqlx::query("INSERT INTO progreso(usuario_id, titulo, episodio, segundo, duracion, visto, actualizado) VALUES (?, ?, ?, 0, 0, ?, max(unixepoch(), coalesce((SELECT max(actualizado) + 1 FROM progreso WHERE usuario_id = ?), 0))) ON CONFLICT(usuario_id, titulo, episodio) DO UPDATE SET visto = excluded.visto, segundo = CASE WHEN excluded.visto THEN 0 ELSE progreso.segundo END, duracion = CASE WHEN excluded.visto THEN 0 ELSE progreso.duracion END, actualizado = excluded.actualizado")
         .bind(usuario_id).bind(titulo).bind(i64::from(episodio)).bind(visto).bind(usuario_id).execute(pool).await?;
     if visto {
         quitar_nuevo(pool, usuario_id, titulo, episodio).await?;
@@ -109,7 +117,7 @@ async fn marcar_rango(
     if ultimo == 0 {
         return Ok(());
     }
-    sqlx::query("WITH RECURSIVE numeros(ep) AS (SELECT 1 UNION ALL SELECT ep + 1 FROM numeros WHERE ep < ?), base(valor) AS MATERIALIZED (SELECT max(unixepoch(), coalesce(max(actualizado) + 1, 0)) FROM progreso WHERE usuario_id = ?) INSERT INTO progreso(usuario_id, titulo, episodio, segundo, duracion, visto, actualizado) SELECT ?, ?, ep, 0, 0, 1, base.valor + ep - 1 FROM numeros CROSS JOIN base WHERE true ON CONFLICT(usuario_id, titulo, episodio) DO UPDATE SET visto = 1, actualizado = excluded.actualizado")
+    sqlx::query("WITH RECURSIVE numeros(ep) AS (SELECT 1 UNION ALL SELECT ep + 1 FROM numeros WHERE ep < ?), base(valor) AS MATERIALIZED (SELECT max(unixepoch(), coalesce(max(actualizado) + 1, 0)) FROM progreso WHERE usuario_id = ?) INSERT INTO progreso(usuario_id, titulo, episodio, segundo, duracion, visto, actualizado) SELECT ?, ?, ep, 0, 0, 1, base.valor + ep - 1 FROM numeros CROSS JOIN base WHERE true ON CONFLICT(usuario_id, titulo, episodio) DO UPDATE SET visto = 1, segundo = 0, duracion = 0, actualizado = excluded.actualizado")
         .bind(i64::from(ultimo)).bind(usuario_id).bind(usuario_id).bind(titulo).execute(pool).await?;
     sqlx::query("DELETE FROM episodios_nuevos WHERE usuario_id = ? AND titulo = ? AND episodio BETWEEN 1 AND ?")
         .bind(usuario_id).bind(titulo).bind(i64::from(ultimo)).execute(pool).await?;
@@ -190,7 +198,7 @@ pub async fn continuar(
     titulo: &str,
     total: u32,
 ) -> Result<Option<Continuar>, sqlx::Error> {
-    let fila = sqlx::query("SELECT episodio, segundo, visto FROM progreso WHERE usuario_id = ? AND titulo = ? ORDER BY actualizado DESC, episodio DESC LIMIT 1")
+    let fila = sqlx::query("SELECT episodio, segundo, duracion, visto FROM progreso WHERE usuario_id = ? AND titulo = ? ORDER BY actualizado DESC, episodio DESC LIMIT 1")
         .bind(usuario_id).bind(titulo).fetch_optional(pool).await?;
     let Some(fila) = fila else {
         return Ok((total > 0).then_some(Continuar {
@@ -199,7 +207,12 @@ pub async fn continuar(
         }));
     };
     let episodio = fila.get::<i64, _>("episodio") as u32;
-    if fila.get::<bool, _>("visto") {
+    let estado = EstadoEp {
+        segundo: fila.get("segundo"),
+        duracion: fila.get("duracion"),
+        visto: fila.get("visto"),
+    };
+    if estado.visto && !estado.a_medias() {
         Ok((episodio < total).then_some(Continuar {
             episodio: episodio + 1,
             segundo: 0.0,
@@ -207,7 +220,7 @@ pub async fn continuar(
     } else {
         Ok(Some(Continuar {
             episodio,
-            segundo: fila.get("segundo"),
+            segundo: estado.segundo,
         }))
     }
 }

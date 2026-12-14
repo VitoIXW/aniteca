@@ -32,10 +32,11 @@ pub async fn continuar_viendo(
 ) -> Result<Vec<FilaAnime>, sqlx::Error> {
     let filas = sqlx::query(
         "WITH ultimo AS (SELECT p.*, ROW_NUMBER() OVER (PARTITION BY titulo ORDER BY actualizado DESC, episodio DESC) AS posicion FROM progreso p WHERE usuario_id = ?) \
-         SELECT u.titulo, a.portada, a.total, CASE WHEN u.visto = 1 THEN u.episodio + 1 ELSE u.episodio END AS episodio, \
-         CASE WHEN u.visto = 1 THEN 0.0 ELSE u.segundo END AS segundo, CASE WHEN u.visto = 1 THEN 0.0 ELSE u.duracion END AS duracion, \
-         0 AS nuevos, u.actualizado FROM ultimo u LEFT JOIN animes a ON a.titulo = u.titulo \
-         WHERE u.posicion = 1 AND ((u.visto = 0 AND u.segundo > 0) OR (u.visto = 1 AND u.episodio < a.total)) \
+         , marcado AS (SELECT *, (visto = 1 AND NOT (segundo > 0 AND NOT (duracion > 0 AND segundo >= 0.9 * duracion))) AS acabado FROM ultimo WHERE posicion = 1) \
+         SELECT u.titulo, a.portada, a.total, CASE WHEN u.acabado THEN u.episodio + 1 ELSE u.episodio END AS episodio, \
+         CASE WHEN u.acabado THEN 0.0 ELSE u.segundo END AS segundo, CASE WHEN u.acabado THEN 0.0 ELSE u.duracion END AS duracion, \
+         0 AS nuevos, u.actualizado FROM marcado u LEFT JOIN animes a ON a.titulo = u.titulo \
+         WHERE (NOT u.acabado AND u.segundo > 0) OR (u.acabado AND u.episodio < a.total) \
          ORDER BY u.actualizado DESC, u.titulo COLLATE NOCASE LIMIT ?",
     )
     .bind(usuario_id)

@@ -955,3 +955,17 @@ async fn anime_js_no_salta_al_episodio() {
     assert!(!js.contains("continuarEp"));
     assert!(js.contains("dataset.confirmar"));
 }
+
+#[tokio::test]
+async fn visto_entero_ofrece_ver_de_nuevo() {
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("Naruto", 2, "tv"));
+    let (app, pool, cookie, id) = app(fuente, false).await;
+    let _ = get(&app, "/anime?t=Naruto", &cookie).await;
+    concluido(&pool, "Naruto").await;
+    progreso::marcar_todo(&pool, id, "Naruto", 2).await.unwrap();
+    let (_, html) = get(&app, "/anime?t=Naruto", &cookie).await;
+    let heroe = html.split("heroe-acciones").nth(1).unwrap();
+    assert!(heroe.contains("/ver?t=Naruto&#38;ep=1"));
+    assert!(heroe.contains("Ver de nuevo"));
+    assert!(!html.contains("Al día"));
+}
