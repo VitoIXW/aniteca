@@ -20,7 +20,11 @@ use crate::{
     comprobador::{comprobar_anime, comprobar_si_toca_resultado},
     fuente::{Fuente, FuenteError, cache::Origen},
     metadatos,
-    modelo::{animes, listas, nuevos, progreso, seguimiento},
+    modelo::{
+        animes,
+        etiquetas::{self, Etiqueta},
+        listas, nuevos, progreso, seguimiento,
+    },
 };
 
 const EPISODIOS_POR_PAGINA: u32 = 100;
@@ -38,6 +42,7 @@ pub struct Titulo {
     #[serde(default)]
     t: String,
     p: Option<String>,
+    aviso: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -105,6 +110,8 @@ struct PaginaAnime<'a> {
     episodios_por_pagina: u32,
     hay_nuevos: bool,
     aviso_actualizacion: bool,
+    etiquetas: Vec<(Etiqueta, bool)>,
+    aviso_etiqueta: Option<&'static str>,
 }
 
 #[derive(Template)]
@@ -435,6 +442,8 @@ pub async fn ficha(
         episodios_por_pagina: EPISODIOS_POR_PAGINA,
         hay_nuevos: !nuevos.is_empty(),
         aviso_actualizacion: fallo.is_some(),
+        etiquetas: etiquetas::de_anime(&estado.pool, sesion.usuario.id, &titulo).await?,
+        aviso_etiqueta: super::etiquetas::texto_aviso(datos.aviso.as_deref()),
     };
     Ok(super::pagina(pagina).into_response())
 }

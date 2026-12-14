@@ -3,6 +3,7 @@ pub mod anime;
 pub mod auth;
 pub mod cuenta;
 pub mod error;
+pub mod etiquetas;
 pub mod inicio;
 pub mod lista;
 pub mod ver;
@@ -73,6 +74,8 @@ pub fn router(estado: Estado) -> Router {
         .route("/anime/todo", post(anime::todo))
         .route("/anime/desmarcar-todo", post(anime::desmarcar_todo))
         .route("/anime/descartar-nuevos", post(anime::descartar_nuevos))
+        .route("/etiquetas/poner", post(etiquetas::poner))
+        .route("/etiquetas/crear", post(etiquetas::crear))
         .route(
             "/static/app.css",
             get(|| async {

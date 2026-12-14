@@ -5,7 +5,7 @@ use aniteca::{
     config::Config,
     db,
     fuente::{Episodios, Fuente, FuenteError, Video, cache::ConCache, falsa::FuenteFalsa},
-    modelo::{animes, progreso, seguimiento, usuarios},
+    modelo::{animes, etiquetas, progreso, seguimiento, usuarios},
     web::{Estado, Intentos, router},
 };
 use async_trait::async_trait;
@@ -785,7 +785,7 @@ async fn menu_acciones_sin_js() {
         assert!(!fila.contains("onclick"));
     }
     let menu = html
-        .split("menu-acciones")
+        .split("aria-label=\"Más acciones\"")
         .nth(1)
         .unwrap()
         .split("</details>")
@@ -968,4 +968,132 @@ async fn visto_entero_ofrece_ver_de_nuevo() {
     assert!(heroe.contains("/ver?t=Naruto&#38;ep=1"));
     assert!(heroe.contains("Ver de nuevo"));
     assert!(!html.contains("Al día"));
+}
+
+fn ubicacion(response: &axum::response::Response) -> String {
+    response.headers()[axum::http::header::LOCATION]
+        .to_str()
+        .unwrap()
+        .to_owned()
+}
+
+fn etiqueta_en_ficha<'a>(html: &'a str, nombre: &str) -> &'a str {
+    let panel = html
+        .split("menu-etiquetas")
+        .nth(1)
+        .expect("falta el panel de etiquetas")
+        .split("</details>")
+        .next()
+        .unwrap();
+    let fin = panel
+        .find(&format!(">{nombre}</button>"))
+        .unwrap_or_else(|| panic!("falta la etiqueta {nombre}"));
+    let inicio = panel[..fin].rfind("<form").unwrap();
+    &panel[inicio..fin]
+}
+
+#[tokio::test]
+async fn ficha_muestra_etiquetas_y_las_alterna() {
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("Naruto", 2, "tv"));
+    let (app, pool, cookie, id) = app(fuente, false).await;
+    let (_, html) = get(&app, "/anime?t=Naruto", &cookie).await;
+    assert!(html.contains("<details class=\"menu-acciones menu-etiquetas\">"));
+    let favoritos = etiqueta_en_ficha(&html, "Favoritos");
+    assert!(favoritos.contains("action=\"/etiquetas/poner\""));
+    assert!(favoritos.contains("aria-pressed=\"false\""));
+    let fav_id = etiquetas::listar(&pool, id).await.unwrap()[0].id;
+    let token = csrf(&html);
+    let response = post(
+        &app,
+        "/etiquetas/poner",
+        &cookie,
+        &format!("t=Naruto&id={fav_id}&valor=1&csrf={token}"),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert!(ubicacion(&response).starts_with("/anime?t=Naruto"));
+    let (_, html) = get(&app, "/anime?t=Naruto", &cookie).await;
+    let favoritos = etiqueta_en_ficha(&html, "Favoritos");
+    assert!(favoritos.contains("aria-pressed=\"true\""));
+    assert!(favoritos.contains("name=\"valor\" value=\"0\""));
+    assert_eq!(
+        etiquetas::favoritos(&pool, id).await.unwrap()[0].titulo,
+        "Naruto"
+    );
+}
+
+#[tokio::test]
+async fn crear_etiqueta_desde_la_ficha() {
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("Naruto", 2, "tv"));
+    let (app, _, cookie, _) = app(fuente, false).await;
+    let (_, html) = get(&app, "/anime?t=Naruto", &cookie).await;
+    let token = csrf(&html);
+    let response = post(
+        &app,
+        "/etiquetas/crear",
+        &cookie,
+        &format!("t=Naruto&nombre=Shonen&csrf={token}"),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert!(ubicacion(&response).starts_with("/anime?t=Naruto"));
+    let (_, html) = get(&app, "/anime?t=Naruto", &cookie).await;
+    assert!(etiqueta_en_ficha(&html, "Shonen").contains("aria-pressed=\"true\""));
+    for (nombre, aviso, texto) in [
+        (
+            "shonen",
+            "aviso=repetida",
+            "Ya tienes una etiqueta con ese nombre",
+        ),
+        (
+            "%20%20",
+            "aviso=nombre",
+            "El nombre debe tener entre 1 y 40 caracteres",
+        ),
+    ] {
+        let response = post(
+            &app,
+            "/etiquetas/crear",
+            &cookie,
+            &format!("t=Naruto&nombre={nombre}&csrf={token}"),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        let destino = ubicacion(&response);
+        assert!(destino.contains(aviso), "{destino}");
+        let (estado, html) = get(&app, &destino, &cookie).await;
+        assert_eq!(estado, StatusCode::OK);
+        assert!(html.contains(texto), "{nombre}");
+    }
+}
+
+#[tokio::test]
+async fn etiqueta_ajena_da_404_y_exige_csrf() {
+    let fuente = Arc::new(FuenteFalsa::new().con_anime("Naruto", 2, "tv"));
+    let (app, pool, cookie, _) = app(fuente, false).await;
+    let otro = usuarios::crear(&pool, "otro", "clave-segura", false)
+        .await
+        .unwrap();
+    let ajena = etiquetas::listar(&pool, otro).await.unwrap()[0].id;
+    let (_, html) = get(&app, "/anime?t=Naruto", &cookie).await;
+    let token = csrf(&html);
+    let response = post(
+        &app,
+        "/etiquetas/poner",
+        &cookie,
+        &format!("t=Naruto&id={ajena}&valor=1&csrf={token}"),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert!(etiquetas::favoritos(&pool, otro).await.unwrap().is_empty());
+    for (ruta, cuerpo) in [
+        ("/etiquetas/poner", format!("t=Naruto&id={ajena}&valor=1")),
+        ("/etiquetas/crear", "t=Naruto&nombre=X".to_owned()),
+    ] {
+        assert_eq!(
+            post(&app, ruta, &cookie, &cuerpo).await.status(),
+            StatusCode::FORBIDDEN,
+            "{ruta}"
+        );
+    }
 }
